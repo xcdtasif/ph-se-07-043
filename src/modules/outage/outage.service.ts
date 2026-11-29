@@ -15,6 +15,7 @@ import type {
   ConfirmOutagePayload,
   OutagesQuery,
   UpdateOutageStatusPayload,
+  ZoneOutagesQuery,
 } from "./outage.schema.js"
 
 // What the public status page shows: no staff or customer details
@@ -50,6 +51,19 @@ const toOutage = ({ areas, _count, ...outage }: OutageRow) => ({
   ...outage,
   areas: areas.map(({ area }) => area),
   reportCount: _count.reports,
+})
+
+// A Zone Manager also sees who has, or had, each one
+const zoneOutageSelect = {
+  ...outageSelect,
+  technician: { select: { id: true, user: { select: { name: true } } } },
+} as const
+
+type ZoneOutageRow = Prisma.OutageGetPayload<{ select: typeof zoneOutageSelect }>
+
+const toZoneOutage = ({ technician, ...outage }: ZoneOutageRow) => ({
+  ...toOutage(outage),
+  technician: technician && { id: technician.id, name: technician.user.name },
 })
 
 // Active means not restored yet; an area is in at most one active outage
@@ -212,6 +226,27 @@ const findOutages = async ({ page, limit, status, zoneId, areaId }: OutagesQuery
   ])
 
   return { outages: outages.map(toOutage), meta: { page, limit, total } }
+}
+
+/*
+The Zone Manager's zone, newest first, naming each outage's technician. Uncached, like the other
+staff reads: a technician's name isn't in the public cache, and an assignment shows at once
+*/
+const getZoneOutages = async (user: AuthUser, { page, limit, status }: ZoneOutagesQuery) => {
+  const where: Prisma.OutageWhereInput = { zoneId: managedZoneId(user), ...(status && { status }) }
+
+  const [outages, total] = await Promise.all([
+    prisma.outage.findMany({
+      where,
+      select: zoneOutageSelect,
+      orderBy: [{ confirmedAt: "desc" }, { id: "asc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.outage.count({ where }),
+  ])
+
+  return { outages: outages.map(toZoneOutage), meta: { page, limit, total } }
 }
 
 // The validated query has a fixed key order, so equal reads share a key
@@ -433,6 +468,7 @@ const updateOutageStatus = async (
 export const outageService = {
   confirmOutage,
   getOutages,
+  getZoneOutages,
   getOutage,
   assignOutage,
   getAssignedOutages,

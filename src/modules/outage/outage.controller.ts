@@ -10,6 +10,7 @@ import type {
   ConfirmOutagePayload,
   OutagesQuery,
   UpdateOutageStatusPayload,
+  ZoneOutagesQuery,
 } from "./outage.schema.js"
 import { outageService } from "./outage.service.js"
 
@@ -24,6 +25,21 @@ const confirmOutage = async (req: Request<{}, {}, ConfirmOutagePayload>, res: Re
 
 const getOutages = async (req: Request, res: Response) => {
   const { outages, meta } = await outageService.getOutages(req.query as unknown as OutagesQuery)
+
+  sendResponse(res, {
+    success: true,
+    statusCode: httpStatus.OK,
+    message: "Outages fetched successfully",
+    data: outages,
+    meta,
+  })
+}
+
+const getZoneOutages = async (req: Request, res: Response) => {
+  const { outages, meta } = await outageService.getZoneOutages(
+    requestUser(req),
+    req.query as unknown as ZoneOutagesQuery,
+  )
 
   sendResponse(res, {
     success: true,
@@ -82,6 +98,7 @@ const updateOutageStatus = async (
 export const outageController = {
   confirmOutage,
   getOutages,
+  getZoneOutages,
   getOutage,
   assignOutage,
   getAssignedOutages,

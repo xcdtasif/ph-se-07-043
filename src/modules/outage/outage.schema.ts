@@ -1,6 +1,7 @@
 import z from "zod"
 
 import { OutageCause, OutageStatus } from "../../generated/prisma/enums.js"
+import { pagingShape } from "../../utils/paging-schema.js"
 
 /*
 The outage covers the given areas plus the areas of the given reports, so a Zone Manager can
@@ -22,8 +23,7 @@ export const confirmOutageSchema = z
 export type ConfirmOutagePayload = z.output<typeof confirmOutageSchema>
 
 const pageSchema = {
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  ...pagingShape(),
   status: z.enum(OutageStatus).optional(),
 }
 
@@ -34,6 +34,10 @@ export const outagesQuerySchema = z.strictObject({
 })
 
 export type OutagesQuery = z.output<typeof outagesQuerySchema>
+
+export const zoneOutagesQuerySchema = z.strictObject(pageSchema)
+
+export type ZoneOutagesQuery = z.output<typeof zoneOutagesQuerySchema>
 
 export const assignedOutagesQuerySchema = z.strictObject(pageSchema)
 

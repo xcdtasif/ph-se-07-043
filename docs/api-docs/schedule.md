@@ -47,6 +47,7 @@ Times are returned in UTC; `2026-12-05T03:00:00.000Z` is 9 AM in Dhaka.
 `2026-12-05T03:00:00Z`. A slot must:
 
 - start in the future and within 30 days
+- end by midnight (Dhaka time) on the day it starts; ending at midnight is fine
 - last 15 minutes to 12 hours
 - not overlap another slot on the same feeder that isn't cancelled. Slots that only touch (one
   ends as the next starts) are fine

@@ -50,6 +50,7 @@ temporary trip that cleared before work started can go straight from `ASSIGNED` 
 | [Confirm Outage](#confirm-outage)             | `POST /api/v1/outages`                     | Zone Manager |
 | [Get Outages](#get-outages)                   | `GET /api/v1/outages?…`                    | Public       |
 | [Get Outage](#get-outage)                     | `GET /api/v1/outages/:id`                  | Public       |
+| [Get Zone Outages](#get-zone-outages)         | `GET /api/v1/outages/zone?…`               | Zone Manager |
 | [Assign Technician](#assign-technician)       | `PATCH /api/v1/outages/:id/assign`         | Zone Manager |
 | [Get Assigned Outages](#get-assigned-outages) | `GET /api/v1/outages/assigned?…`           | Technician   |
 | [Update Outage Status](#update-outage-status) | `PATCH /api/v1/outages/:id/status`         | Technician   |
@@ -60,7 +61,7 @@ Every endpoint that needs a login can also answer:
 | ------ | ----------------------------------------- | -------------------------------------- |
 | 401    | Token rejected                            | See [Tokens](auth.md#tokens)           |
 | 403    | Account is banned                         | `Your account has been banned`         |
-| 403    | Customer endpoint, no customer profile    | `Create your customer profile first`   |
+| 403    | Customer endpoint, no active connection   | `Request a connection first`           |
 | 403    | Zone Manager endpoint, not a Zone Manager | `You don't have permission to do this` |
 | 403    | Technician endpoint, not a Technician     | `You don't have permission to do this` |
 
@@ -146,6 +147,19 @@ reports.
 }
 ```
 
+A Zone Manager's list ([Get Zone Outages](#get-zone-outages)) also names the technician: the
+employee `id` (the one sent to [Assign Technician](#assign-technician)) and the person's `name`. It
+stays on a restored outage, and is `null` until one is assigned.
+
+```json
+{
+  "id": "34dbb8f2-9dee-4971-ac7b-49a15aa6878b",
+  "status": "RESTORED",
+  "...": "the fields above",
+  "technician": { "id": "69e4691b-783d-41db-b689-0f8203db2a2c", "name": "Technician 01" }
+}
+```
+
 ---
 
 ## Report Outage
@@ -157,9 +171,9 @@ or `LINKED` with `outageId` set when the area is already in an active outage.
 
 **Body**
 
-| Field         | Type   | Rules                                                     |
-| ------------- | ------ | --------------------------------------------------------- |
-| `description` | string | Optional; 1–500 characters, trimmed. The body can be `{}` |
+| Field         | Type   | Rules                               |
+| ------------- | ------ | ----------------------------------- |
+| `description` | string | Required; 1–500 characters, trimmed |
 
 **Example**
 
@@ -240,7 +254,8 @@ Lists the reports from the areas of the Zone Manager's zone, in the Zone Manager
 `PATCH /api/v1/outage-reports/:id/dismiss` · Zone Manager
 
 Marks a pending report in the Zone Manager's zone as not an outage and returns it in the Zone
-Manager's [report](#report-object) shape. The customer sees the reason.
+Manager's [report](#report-object) shape. The customer sees the reason. The dismissal and its
+reason are saved to the [audit log](admin.md#get-audit-logs).
 
 **Body**
 
@@ -357,6 +372,35 @@ Returns one [outage](#outage-object), for its status page. Cached like [Get Outa
 | 200    | Success                | `Outage fetched successfully` |
 | 400    | Validation failed      | `Validation of params failed` |
 | 404    | No outage with this id | `Outage not found`            |
+
+---
+
+## Get Zone Outages
+
+`GET /api/v1/outages/zone?…` · Zone Manager
+
+Lists the outages in the Zone Manager's zone, newest first, each with its
+[technician](#outage-object). `meta` holds `page`, `limit` and `total`. Not cached, so an assignment
+shows at once.
+
+**Query**
+
+| Param    | Rules                                                | Default |
+| -------- | ---------------------------------------------------- | ------- |
+| `page`   | Integer ≥ 1                                          | `1`     |
+| `limit`  | Integer 1–50                                         | `10`    |
+| `status` | `CONFIRMED`, `ASSIGNED`, `IN_PROGRESS` or `RESTORED` | —       |
+
+**Example**
+
+`GET /api/v1/outages/zone?status=RESTORED&page=1&limit=10`
+
+**Responses**
+
+| Status | When              | Message                        |
+| ------ | ----------------- | ------------------------------ |
+| 200    | Success           | `Outages fetched successfully` |
+| 400    | Validation failed | `Validation of query failed`   |
 
 ---
 

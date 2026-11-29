@@ -11,6 +11,7 @@ import {
   confirmOutageSchema,
   outagesQuerySchema,
   updateOutageStatusSchema,
+  zoneOutagesQuerySchema,
 } from "./outage.schema.js"
 
 const router = Router()
@@ -27,6 +28,14 @@ router.get(
   ...technician,
   validate(assignedOutagesQuerySchema, "query"),
   outageController.getAssignedOutages,
+)
+
+// Get Zone Outages (before /:id too)
+router.get(
+  "/zone",
+  ...zoneManager,
+  validate(zoneOutagesQuerySchema, "query"),
+  outageController.getZoneOutages,
 )
 
 // Get Outage
