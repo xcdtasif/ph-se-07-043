@@ -2,6 +2,7 @@ import z from "zod"
 
 import { EmployeeRole, JobPostingStatus } from "../../generated/prisma/enums.js"
 import { dhakaDate } from "../../utils/dhaka-time.js"
+import { pagingShape } from "../../utils/paging-schema.js"
 
 // How far ahead a deadline can be
 const MAX_DEADLINE_DAYS = 90
@@ -9,9 +10,11 @@ const MAX_DEADLINE_DAYS = 90
 // A Dhaka calendar day, from today to 90 days ahead; applying closes when it ends
 const deadlineSchema = z.iso
   .date({ error: "Use a date like 2026-12-31" })
-  .refine((date) => date >= dhakaDate(), { error: "Must be today or later (Dhaka time)" })
+  .refine((date) => date >= dhakaDate(), {
+    error: "The deadline can't be in the past (Dhaka time)",
+  })
   .refine((date) => date <= dhakaDate(MAX_DEADLINE_DAYS), {
-    error: `Must be within ${MAX_DEADLINE_DAYS} days`,
+    error: `Set a deadline within the next ${MAX_DEADLINE_DAYS} days`,
   })
 
 const postingFields = {
@@ -24,13 +27,13 @@ const postingFields = {
   deadline: deadlineSchema,
 }
 
-/*
-The poster's role sets the posting's: a Zone Manager posts TECHNICIAN jobs for their own zone,
-an admin posts ZONE_MANAGER jobs and names the zone
-*/
+// Admins post every job: the role it hires for and the zone it's in
 export const createJobPostingSchema = z.strictObject({
   ...postingFields,
-  zoneId: z.uuid().optional(),
+  role: z.enum([EmployeeRole.TECHNICIAN, EmployeeRole.ZONE_MANAGER], {
+    error: "Choose TECHNICIAN or ZONE_MANAGER",
+  }),
+  zoneId: z.uuid({ error: "Choose a zone" }),
   vacancies: postingFields.vacancies.default(1),
 })
 
@@ -54,8 +57,7 @@ export type UpdateJobPostingPayload = z.output<typeof updateJobPostingSchema>
 
 // status is the one applicants see: CLOSED covers a passed deadline too
 export const jobPostingListQuerySchema = z.strictObject({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  ...pagingShape(),
   zoneId: z.uuid().optional(),
   role: z.enum([EmployeeRole.TECHNICIAN, EmployeeRole.ZONE_MANAGER]).optional(),
   status: z.enum(JobPostingStatus).optional(),

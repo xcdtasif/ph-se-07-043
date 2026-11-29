@@ -5,15 +5,25 @@ import { AppError } from "../../utils/app-error.js"
 import type { IdParams } from "../../utils/id-params.js"
 import { requestUser } from "../../utils/request-user.js"
 import { sendResponse } from "../../utils/send-response.js"
+import type { StatusTokenParams } from "../application/application.schema.js"
 import type { AdminPaymentsQuery, MyPaymentsQuery } from "./payment.schema.js"
 import { paymentService } from "./payment.service.js"
 
-const createCheckout = async (req: Request<IdParams>, res: Response) => {
+const createCheckout = async (req: Request<StatusTokenParams>, res: Response) => {
   sendResponse(res, {
     success: true,
     statusCode: httpStatus.OK,
     message: "Checkout ready; open checkoutUrl to pay",
-    data: await paymentService.createCheckout(requestUser(req), req.params.id),
+    data: await paymentService.createCheckout(req.params.token),
+  })
+}
+
+const createServiceRequestCheckout = async (req: Request<IdParams>, res: Response) => {
+  sendResponse(res, {
+    success: true,
+    statusCode: httpStatus.OK,
+    message: "Checkout ready; open checkoutUrl to pay",
+    data: await paymentService.createServiceRequestCheckout(requestUser(req), req.params.id),
   })
 }
 
@@ -79,6 +89,7 @@ const getInvoice = async (req: Request<IdParams>, res: Response) => {
 
 export const paymentController = {
   createCheckout,
+  createServiceRequestCheckout,
   handleWebhook,
   getMyPayments,
   getAllPayments,

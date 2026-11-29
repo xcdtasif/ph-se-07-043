@@ -5,7 +5,7 @@ import { authorize } from "../../middlewares/authorize.js"
 import { validate } from "../../middlewares/validate.js"
 import { idParamsSchema } from "../../utils/id-params.js"
 import { applicationController } from "../application/application.controller.js"
-import { applyHandlers } from "../application/application.routes.js"
+import { postingApplicationRoutes } from "../application/application.routes.js"
 import { postingApplicationsQuerySchema } from "../application/application.schema.js"
 import { jobPostingController } from "./job-posting.controller.js"
 import {
@@ -16,11 +16,14 @@ import {
 
 const router = Router()
 
-// Zone Managers manage technician postings, admins Zone Manager postings; the service tells them apart
-const poster = [authenticate, authorize("ZONE_MANAGER", "ADMIN")]
+// Admins post every job and do all the hiring
+const poster = [authenticate, authorize("ADMIN")]
 
 // Get Job Postings
 router.get("/", validate(jobPostingListQuerySchema, "query"), jobPostingController.getJobPostings)
+
+// Get Applications To Review; per posting, before /:id so "to-review" isn't read as an id
+router.get("/to-review", ...poster, jobPostingController.getToReview)
 
 // Get Job Posting
 router.get("/:id", validate(idParamsSchema, "params"), jobPostingController.getJobPosting)
@@ -50,10 +53,10 @@ router.delete(
   jobPostingController.deleteJobPosting,
 )
 
-// Apply; any user who isn't an active employee
-router.post("/:id/applications", ...applyHandlers)
+// Send Application Code, Verify Application Code and Apply; open to anyone who isn't an employee
+router.use("/:id/applications", postingApplicationRoutes)
 
-// Get Job Posting Applications; paid ones, for the poster's role
+// Get Job Posting Applications; paid ones
 router.get(
   "/:id/applications",
   ...poster,

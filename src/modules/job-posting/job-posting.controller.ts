@@ -34,6 +34,15 @@ const getJobPosting = async (req: Request<IdParams>, res: Response) => {
   })
 }
 
+const getToReview = async (_req: Request, res: Response) => {
+  sendResponse(res, {
+    success: true,
+    statusCode: httpStatus.OK,
+    message: "Applications to review fetched successfully",
+    data: await jobPostingService.getToReview(),
+  })
+}
+
 const createJobPosting = async (req: Request<{}, {}, CreateJobPostingPayload>, res: Response) => {
   sendResponse(res, {
     success: true,
@@ -51,12 +60,12 @@ const updateJobPosting = async (
     success: true,
     statusCode: httpStatus.OK,
     message: "Job posting updated successfully",
-    data: await jobPostingService.updateJobPosting(requestUser(req), req.params.id, req.body),
+    data: await jobPostingService.updateJobPosting(requestUser(req).id, req.params.id, req.body),
   })
 }
 
 const deleteJobPosting = async (req: Request<IdParams>, res: Response) => {
-  await jobPostingService.deleteJobPosting(requestUser(req), req.params.id)
+  await jobPostingService.deleteJobPosting(requestUser(req).id, req.params.id)
 
   sendResponse(res, {
     success: true,
@@ -68,6 +77,7 @@ const deleteJobPosting = async (req: Request<IdParams>, res: Response) => {
 export const jobPostingController = {
   getJobPostings,
   getJobPosting,
+  getToReview,
   createJobPosting,
   updateJobPosting,
   deleteJobPosting,

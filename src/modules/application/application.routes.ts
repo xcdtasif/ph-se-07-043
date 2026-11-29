@@ -1,18 +1,21 @@
 import { Router } from "express"
 
-import { authenticate } from "../../middlewares/authenticate.js"
+import { authenticate, optionalAuthenticate } from "../../middlewares/authenticate.js"
 import { authorize } from "../../middlewares/authorize.js"
-import { rateLimit } from "../../middlewares/rate-limit.js"
+import { byIpAndEmail, rateLimit } from "../../middlewares/rate-limit.js"
 import { uploadCv } from "../../middlewares/upload-cv.js"
 import { validate } from "../../middlewares/validate.js"
+import { verifyTurnstile } from "../../middlewares/verify-turnstile.js"
 import { idParamsSchema } from "../../utils/id-params.js"
-import { requestUser } from "../../utils/request-user.js"
 import { paymentController } from "../payment/payment.controller.js"
 import { applicationController } from "./application.controller.js"
 import {
+  applyCodeSchema,
   applySchema,
   myApplicationsQuerySchema,
+  statusTokenParamsSchema,
   updateApplicationStatusSchema,
+  verifyApplyCodeSchema,
 } from "./application.schema.js"
 
 const router = Router()
@@ -25,19 +28,26 @@ router.get(
   applicationController.getMyApplications,
 )
 
+// Get Application Status; the status link's secret is the only key
+router.get(
+  "/status/:token",
+  validate(statusTokenParamsSchema, "params"),
+  applicationController.getApplicationStatus,
+)
+
 // Pay Application Fee
 router.post(
-  "/:id/pay",
-  authenticate,
-  validate(idParamsSchema, "params"),
+  "/status/:token/pay",
+  rateLimit({ prefix: "apply-pay", limit: 20, window: "1 h" }),
+  validate(statusTokenParamsSchema, "params"),
   paymentController.createCheckout,
 )
 
-// Update Application Status; the service checks it's the poster's role for this posting
+// Update Application Status
 router.patch(
   "/:id/status",
   authenticate,
-  authorize("ZONE_MANAGER", "ADMIN"),
+  authorize("ADMIN"),
   validate(idParamsSchema, "params"),
   validate(updateApplicationStatusSchema, "body"),
   applicationController.updateApplicationStatus,
@@ -45,15 +55,38 @@ router.patch(
 
 export const applicationRouter = router
 
+// Mounted under /job-postings/:id/applications
+export const postingApplicationRoutes = Router({ mergeParams: true })
+
+// Send Application Code; a visitor's step 1
+postingApplicationRoutes.post(
+  "/otp",
+  rateLimit({ prefix: "apply-otp", limit: 5, window: "1 h", key: byIpAndEmail }),
+  verifyTurnstile,
+  validate(idParamsSchema, "params"),
+  validate(applyCodeSchema, "body"),
+  applicationController.requestApplyCode,
+)
+
+// Verify Application Code; a visitor's step 2
+postingApplicationRoutes.post(
+  "/verify",
+  rateLimit({ prefix: "apply-verify", limit: 10, window: "10 m", key: byIpAndEmail }),
+  validate(idParamsSchema, "params"),
+  validate(verifyApplyCodeSchema, "body"),
+  applicationController.verifyApplyCode,
+)
+
 /*
-Apply, mounted as POST /job-postings/:id/applications. Limited per user before the CV is read, so
-a refused request costs no upload
+Apply: a logged-in user, or a visitor with the token from step 2. Limited per IP before the CV is
+read, so a refused request costs no upload
 */
-export const applyHandlers = [
-  authenticate,
-  rateLimit({ prefix: "apply", limit: 20, window: "1 h", key: (req) => requestUser(req).id }),
+postingApplicationRoutes.post(
+  "/",
+  rateLimit({ prefix: "apply", limit: 20, window: "1 h" }),
+  optionalAuthenticate,
   validate(idParamsSchema, "params"),
   uploadCv,
   validate(applySchema, "body"),
   applicationController.apply,
-]
+)

@@ -9,12 +9,22 @@ import { employeeListQuerySchema } from "./employee.schema.js"
 
 const router = Router()
 
-router.use(authenticate, authorize("ZONE_MANAGER", "ADMIN"))
+router.use(authenticate)
 
-// Get Employees
-router.get("/", validate(employeeListQuerySchema, "query"), employeeController.getEmployees)
+// Get Employees; a Zone Manager sees their zone's technicians, to assign them
+router.get(
+  "/",
+  authorize("ZONE_MANAGER", "ADMIN"),
+  validate(employeeListQuerySchema, "query"),
+  employeeController.getEmployees,
+)
 
 // End Employment
-router.delete("/:id", validate(idParamsSchema, "params"), employeeController.endEmployment)
+router.delete(
+  "/:id",
+  authorize("ADMIN"),
+  validate(idParamsSchema, "params"),
+  employeeController.endEmployment,
+)
 
 export const employeeRouter = router

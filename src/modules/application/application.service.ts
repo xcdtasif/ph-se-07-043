@@ -1,3 +1,5 @@
+import { randomBytes } from "crypto"
+
 import httpStatus from "http-status"
 
 import { Prisma } from "../../generated/prisma/client.js"
@@ -5,62 +7,77 @@ import type { ApplicationStatus } from "../../generated/prisma/enums.js"
 import { writeAuditLog } from "../../lib/audit.js"
 import { deletePdf, uploadPdf } from "../../lib/cloudinary.js"
 import { sendMail } from "../../lib/mailer.js"
+import {
+  checkOtp,
+  createOtp,
+  OTP_TTL_SECONDS,
+  saveAndSendCode,
+  attemptsKey,
+} from "../../lib/otp.js"
 import { prisma } from "../../lib/prisma.js"
+import { redis } from "../../lib/redis.js"
 import { AppError } from "../../utils/app-error.js"
 import { lockLiveRow } from "../../utils/lock-live-row.js"
 import type { AuthUser } from "../auth/auth.user.js"
-import { findManagedPosting, isOpenPosting } from "../job-posting/job-posting.service.js"
-import { statusEmailSubject, statusEmailTemplate } from "./application.emails.js"
+import { findLivePosting, isOpenPosting } from "../job-posting/job-posting.service.js"
+import {
+  applicationLinkTemplate,
+  applyCodeTemplate,
+  statusEmailSubject,
+  statusEmailTemplate,
+} from "./application.emails.js"
 import {
   REVIEWABLE_STATUSES,
+  type ApplyCodePayload,
   type ApplyPayload,
   type MyApplicationsQuery,
   type PostingApplicationsQuery,
   type UpdateApplicationStatusPayload,
+  type VerifyApplyCodePayload,
 } from "./application.schema.js"
+import { APPLY_TOKEN_TTL_SECONDS, signApplyToken, verifyApplyToken } from "./application.token.js"
 
 const CV_FOLDER = "gridline/cvs"
 
-// cvPublicId stays on the server
+const postingSummary = {
+  select: {
+    id: true,
+    title: true,
+    role: true,
+    applicationFee: true,
+    zone: { select: { id: true, name: true, code: true } },
+  },
+} as const
+
+/*
+What the applicant sees, in their dashboard and on the status page. statusToken is the link's
+secret, so it only goes to the applicant; cvPublicId stays on the server
+*/
 const applicationSelect = {
   id: true,
   status: true,
+  name: true,
+  email: true,
   phone: true,
   cvUrl: true,
+  statusToken: true,
   createdAt: true,
   updatedAt: true,
-  jobPosting: {
-    select: {
-      id: true,
-      title: true,
-      role: true,
-      applicationFee: true,
-      zone: { select: { id: true, name: true, code: true } },
-    },
-  },
+  jobPosting: postingSummary,
 } as const
 
 const postingNotFound = () => new AppError(httpStatus.NOT_FOUND, "Job posting not found")
 const postingClosed = () => new AppError(httpStatus.CONFLICT, "This job posting is closed")
-const alreadyApplied = () => new AppError(httpStatus.CONFLICT, "You already applied for this job")
+const employeesCantApply = () =>
+  new AppError(httpStatus.FORBIDDEN, "Employees can't apply for jobs")
 
-/*
-Checked before the upload, so a refused application leaves no file behind; checked again under the
-posting's lock, since it may close meanwhile. The CV is deleted again if the row isn't saved
-*/
-const apply = async (user: AuthUser, jobPostingId: string, { phone }: ApplyPayload, cv: Buffer) => {
-  // Internal moves aren't handled yet (plan step 28)
-  if (user.employee) {
-    throw new AppError(httpStatus.FORBIDDEN, "Employees can't apply for jobs")
-  }
+const applyKey = (jobPostingId: string, email: string) => `apply:${jobPostingId}:${email}`
 
+// The open posting, or why it can't be applied for
+const findOpenPosting = async (jobPostingId: string) => {
   const posting = await prisma.jobPosting.findFirst({
     where: { id: jobPostingId, deletedAt: null },
-    select: {
-      status: true,
-      deadline: true,
-      applications: { where: { userId: user.id }, select: { id: true } },
-    },
+    select: { title: true, status: true, deadline: true },
   })
 
   if (!posting) {
@@ -71,8 +88,131 @@ const apply = async (user: AuthUser, jobPostingId: string, { phone }: ApplyPaylo
     throw postingClosed()
   }
 
-  if (posting.applications.length > 0) {
-    throw alreadyApplied()
+  return posting
+}
+
+// Internal moves aren't handled yet (plan step 28), so an active employee's email can't apply
+const assertNotEmployee = async (email: string) => {
+  const employee = await prisma.employee.findFirst({
+    where: { endedAt: null, user: { email } },
+    select: { id: true },
+  })
+
+  if (employee) {
+    throw employeesCantApply()
+  }
+}
+
+// Sends the status link; a notification, so a failure is only logged
+const sendApplicationLink = async (
+  application: { name: string; email: string; statusToken: string },
+  jobTitle: string,
+) => {
+  try {
+    await sendMail({
+      to: application.email,
+      subject: `Your application: ${jobTitle}`,
+      html: applicationLinkTemplate(application.name, jobTitle, application.statusToken),
+    })
+  } catch (err) {
+    console.error(`Application link email to ${application.email} failed`, err)
+  }
+}
+
+/*
+Step 1 for a visitor: emails a code for this posting. An email that already applied gets its
+status link again instead, so a lost link can be recovered the same way
+*/
+const requestApplyCode = async (jobPostingId: string, { email }: ApplyCodePayload) => {
+  const posting = await findOpenPosting(jobPostingId)
+
+  await assertNotEmployee(email)
+
+  const existing = await prisma.application.findUnique({
+    where: { jobPostingId_email: { jobPostingId, email } },
+    select: { name: true, email: true, statusToken: true },
+  })
+
+  if (existing) {
+    await sendApplicationLink(existing, posting.title)
+    throw new AppError(
+      httpStatus.CONFLICT,
+      "You already applied for this job; we've emailed you its status link",
+    )
+  }
+
+  const { otp, otpHash } = createOtp()
+
+  await saveAndSendCode(
+    applyKey(jobPostingId, email),
+    { otpHash },
+    {
+      to: email,
+      subject: "Your GridLine application code",
+      html: applyCodeTemplate(posting.title, otp, OTP_TTL_SECONDS / 60),
+    },
+    "Couldn't send the code, try again",
+  )
+
+  return { email, expiresInSeconds: OTP_TTL_SECONDS }
+}
+
+// Step 2: the code proves the email; the token carries that proof to the form for an hour
+const verifyApplyCode = async (jobPostingId: string, { email, otp }: VerifyApplyCodePayload) => {
+  const key = applyKey(jobPostingId, email)
+  const pending = await redis.get<{ otpHash: string }>(key)
+
+  if (!pending) {
+    throw new AppError(httpStatus.BAD_REQUEST, "Code expired or not requested, ask for a new one")
+  }
+
+  await checkOtp(key, otp, pending.otpHash, "ask for a new one")
+  await redis.del(key, attemptsKey(key))
+
+  return {
+    email,
+    applicationToken: signApplyToken(email, jobPostingId),
+    expiresInSeconds: APPLY_TOKEN_TTL_SECONDS,
+  }
+}
+
+/*
+Saves the application. The email is the logged-in user's, or the one a visitor confirmed. Checked
+before the upload, so a refused application leaves no file behind; checked again under the
+posting's lock, since it may close meanwhile. The CV is deleted again if the row isn't saved
+*/
+const apply = async (
+  user: AuthUser | undefined,
+  jobPostingId: string,
+  { name, phone, applicationToken }: ApplyPayload,
+  cv: Buffer,
+) => {
+  let email: string
+
+  if (user) {
+    if (user.employee) {
+      throw employeesCantApply()
+    }
+
+    email = user.email
+  } else if (applicationToken) {
+    email = verifyApplyToken(applicationToken, jobPostingId)
+    await assertNotEmployee(email)
+  } else {
+    throw new AppError(httpStatus.UNAUTHORIZED, "Confirm your email first", [
+      { path: "applicationToken", message: "Confirm your email first" },
+    ])
+  }
+
+  const posting = await findOpenPosting(jobPostingId)
+
+  const existing = await prisma.application.findUnique({
+    where: { jobPostingId_email: { jobPostingId, email } },
+    select: { id: true },
+  })
+
+  if (existing) {
+    throw new AppError(httpStatus.CONFLICT, "You already applied for this job")
   }
 
   let file: Awaited<ReturnType<typeof uploadPdf>>
@@ -84,8 +224,10 @@ const apply = async (user: AuthUser, jobPostingId: string, { phone }: ApplyPaylo
     throw new AppError(httpStatus.BAD_GATEWAY, "Couldn't upload your CV; try again")
   }
 
+  let application
+
   try {
-    return await prisma.$transaction(async (tx) => {
+    application = await prisma.$transaction(async (tx) => {
       // Editing the fee or deleting the posting locks it FOR UPDATE, so they wait for this
       if (!(await lockLiveRow(tx, "job_postings", jobPostingId, "SHARE"))) {
         throw postingNotFound()
@@ -103,10 +245,12 @@ const apply = async (user: AuthUser, jobPostingId: string, { phone }: ApplyPaylo
       return tx.application.create({
         data: {
           jobPostingId,
-          userId: user.id,
+          email,
+          name,
           phone,
           cvUrl: file.url,
           cvPublicId: file.publicId,
+          statusToken: randomBytes(24).toString("base64url"),
         },
         select: applicationSelect,
       })
@@ -118,18 +262,23 @@ const apply = async (user: AuthUser, jobPostingId: string, { phone }: ApplyPaylo
 
     // Two applications sent at once: the unique index lets one in
     if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === "P2002") {
-      throw alreadyApplied()
+      throw new AppError(httpStatus.CONFLICT, "You already applied for this job")
     }
 
     throw err
   }
+
+  await sendApplicationLink(application, posting.title)
+
+  return application
 }
 
+// The logged-in user's applications: every one made with their email, logged in or not
 const getMyApplications = async (user: AuthUser, query: MyApplicationsQuery) => {
   const { page, limit, status, jobPostingId } = query
 
   const where: Prisma.ApplicationWhereInput = {
-    userId: user.id,
+    email: user.email,
     ...(status && { status }),
     ...(jobPostingId && { jobPostingId }),
   }
@@ -148,15 +297,30 @@ const getMyApplications = async (user: AuthUser, query: MyApplicationsQuery) => 
   return { applications, meta: { page, limit, total } }
 }
 
+// The status page: whoever holds the link sees the application
+const getApplicationStatus = async (statusToken: string) => {
+  const application = await prisma.application.findUnique({
+    where: { statusToken },
+    select: applicationSelect,
+  })
+
+  if (!application) {
+    throw new AppError(httpStatus.NOT_FOUND, "Application not found")
+  }
+
+  return application
+}
+
 // What a reviewer sees: the applicant, and who made the last decision
 const reviewSelect = {
   id: true,
   status: true,
+  name: true,
+  email: true,
   phone: true,
   cvUrl: true,
   createdAt: true,
   updatedAt: true,
-  user: { select: { id: true, name: true, email: true } },
   reviewedBy: { select: { id: true, name: true } },
   employee: { select: { id: true, role: true, zoneId: true } },
   jobPosting: {
@@ -170,13 +334,9 @@ const reviewSelect = {
   },
 } as const
 
-// A posting's paid applications, oldest first, for its poster's role
-const getPostingApplications = async (
-  user: AuthUser,
-  jobPostingId: string,
-  query: PostingApplicationsQuery,
-) => {
-  await findManagedPosting(user, jobPostingId)
+// A posting's paid applications, oldest first
+const getPostingApplications = async (jobPostingId: string, query: PostingApplicationsQuery) => {
+  await findLivePosting(jobPostingId)
 
   const { page, limit, status } = query
 
@@ -228,21 +388,22 @@ const assertTransition = (from: ApplicationStatus, to: ApplicationStatus) => {
   throw new AppError(httpStatus.CONFLICT, "Shortlist this application before hiring")
 }
 
-type ManagedPosting = Awaited<ReturnType<typeof findManagedPosting>>
+type LivePosting = Awaited<ReturnType<typeof findLivePosting>>
 
 /*
 Creates the hired applicant's Employee, after their application is set to HIRED in the same
-transaction. The posting is locked FOR UPDATE, so hires on it run one
-at a time against its vacancies (vacancy edits take the same lock), and the zone too, so two
-Zone Manager hires for one zone can't both pass the check. The applicant being hired somewhere
-else at the same moment is left to the one-active-employee index
+transaction. The applicant's account is the user with their email, made now without a password
+if there's none; the application's phone fills in a missing one. The posting is locked FOR UPDATE, so hires on it run one at a time against its
+vacancies (vacancy edits take the same lock), and the zone too, so two Zone Manager hires for one
+zone can't both pass the check. The applicant being hired somewhere else at the same moment is
+left to the one-active-employee index. Returns whether the account already existed
 */
 const hire = async (
   tx: Prisma.TransactionClient,
   actorId: string,
   applicationId: string,
-  userId: string,
-  posting: ManagedPosting,
+  applicant: { email: string; name: string; phone: string },
+  posting: LivePosting,
 ) => {
   if (!(await lockLiveRow(tx, "job_postings", posting.id, "UPDATE"))) {
     throw new AppError(httpStatus.NOT_FOUND, "Job posting not found")
@@ -280,14 +441,32 @@ const hire = async (
     }
   }
 
-  const employee = await tx.employee.findFirst({
-    where: { userId, endedAt: null },
-    select: { id: true },
+  const existing = await tx.user.findUnique({
+    where: { email: applicant.email },
+    select: {
+      id: true,
+      phone: true,
+      employees: { where: { endedAt: null }, select: { id: true } },
+    },
   })
 
-  if (employee) {
+  if (existing && existing.employees.length > 0) {
     throw new AppError(httpStatus.CONFLICT, "This applicant is already an employee")
   }
+
+  if (existing && existing.phone === null) {
+    await tx.user.update({ where: { id: existing.id }, data: { phone: applicant.phone } })
+  }
+
+  // The unique email decides a race with a signup of the same email
+  const userId =
+    existing?.id ??
+    (
+      await tx.user.create({
+        data: { name: applicant.name, email: applicant.email, phone: applicant.phone },
+        select: { id: true },
+      })
+    ).id
 
   const created = await tx.employee.create({
     data: { userId, role: posting.role, zoneId: posting.zoneId, applicationId },
@@ -301,6 +480,8 @@ const hire = async (
     entityId: created.id,
     after: { userId, role: created.role, zoneId: created.zoneId, applicationId },
   })
+
+  return Boolean(existing)
 }
 
 /*
@@ -308,9 +489,12 @@ Emails the applicant once the change is committed. A notification: a failure is 
 change stands
 */
 const sendStatusEmail = async (
-  application: Prisma.ApplicationGetPayload<{ select: typeof reviewSelect }>,
+  application: Prisma.ApplicationGetPayload<{ select: typeof reviewSelect }> & {
+    statusToken: string
+  },
+  hadAccount: boolean,
 ) => {
-  const { status, user, jobPosting } = application
+  const { status, name, email, jobPosting, statusToken } = application
 
   if (status !== "SHORTLISTED" && status !== "REJECTED" && status !== "HIRED") {
     return
@@ -318,14 +502,19 @@ const sendStatusEmail = async (
 
   try {
     await sendMail({
-      to: user.email,
+      to: email,
       subject: statusEmailSubject(status, jobPosting.title),
-      html: statusEmailTemplate({
-        name: user.name,
-        status,
-        jobTitle: jobPosting.title,
-        zoneName: jobPosting.zone.name,
-      }),
+      html: statusEmailTemplate(
+        {
+          name,
+          status,
+          jobTitle: jobPosting.title,
+          zoneName: jobPosting.zone.name,
+          statusToken,
+          hadAccount,
+        },
+        email,
+      ),
     })
   } catch (err) {
     console.error(`Status email for application ${application.id} failed`, err)
@@ -333,8 +522,8 @@ const sendStatusEmail = async (
 }
 
 /*
-Moves an application on, for its posting's poster role. The update only lands if the status is
-still the one checked, so two reviewers acting at once can't both change it
+Moves an application on. The update only lands if the status is still the one checked, so two
+admins acting at once can't both change it
 */
 const updateApplicationStatus = async (
   user: AuthUser,
@@ -343,18 +532,19 @@ const updateApplicationStatus = async (
 ) => {
   const application = await prisma.application.findUnique({
     where: { id },
-    select: { status: true, userId: true, jobPostingId: true },
+    select: { status: true, email: true, name: true, phone: true, jobPostingId: true },
   })
 
   if (!application) {
     throw new AppError(httpStatus.NOT_FOUND, "Application not found")
   }
 
-  const posting = await findManagedPosting(user, application.jobPostingId)
+  const posting = await findLivePosting(application.jobPostingId)
 
   assertTransition(application.status, status)
 
   let updated
+  let hadAccount = true
 
   try {
     updated = await prisma.$transaction(async (tx) => {
@@ -372,7 +562,7 @@ const updateApplicationStatus = async (
       }
 
       if (status === "HIRED") {
-        await hire(tx, user.id, id, application.userId, posting)
+        hadAccount = await hire(tx, user.id, id, application, posting)
       }
 
       await writeAuditLog(tx, {
@@ -384,7 +574,10 @@ const updateApplicationStatus = async (
         after: { status },
       })
 
-      return tx.application.findUniqueOrThrow({ where: { id }, select: reviewSelect })
+      return tx.application.findUniqueOrThrow({
+        where: { id },
+        select: { ...reviewSelect, statusToken: true },
+      })
     })
   } catch (err) {
     // The one-active-employee index: hired through another posting meanwhile
@@ -395,14 +588,19 @@ const updateApplicationStatus = async (
     throw err
   }
 
-  await sendStatusEmail(updated)
+  await sendStatusEmail(updated, hadAccount)
 
-  return updated
+  const { statusToken: _statusToken, ...review } = updated
+
+  return review
 }
 
 export const applicationService = {
+  requestApplyCode,
+  verifyApplyCode,
   apply,
   getMyApplications,
+  getApplicationStatus,
   getPostingApplications,
   updateApplicationStatus,
 }

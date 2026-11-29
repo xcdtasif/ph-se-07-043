@@ -4,7 +4,8 @@ An **employee** is a user's job at the company: `ADMIN`, `ZONE_MANAGER` or `TECH
 zone (an admin has none). A user has at most one active employment. Ending it keeps the row as
 history, with `endedAt` set.
 
-An admin sees and manages every employee. A Zone Manager sees and manages their zone's technicians.
+An admin sees every employee and ends employments. A Zone Manager sees their zone's technicians, to
+assign outages.
 
 ## Endpoints
 
@@ -13,15 +14,15 @@ An admin sees and manages every employee. A Zone Manager sees and manages their 
 | Name                              | Endpoint                       | Access              |
 | --------------------------------- | ------------------------------ | ------------------- |
 | [Get Employees](#get-employees)   | `GET /api/v1/employees?…`      | Zone Manager, Admin |
-| [End Employment](#end-employment) | `DELETE /api/v1/employees/:id` | Zone Manager, Admin |
+| [End Employment](#end-employment) | `DELETE /api/v1/employees/:id` | Admin               |
 
 Every endpoint can also answer:
 
-| Status | When                           | Message                                |
-| ------ | ------------------------------ | -------------------------------------- |
-| 401    | Token rejected                 | See [Tokens](auth.md#tokens)           |
-| 403    | Account is banned              | `Your account has been banned`         |
-| 403    | Not a Zone Manager or an admin | `You don't have permission to do this` |
+| Status | When                                                          | Message                                |
+| ------ | ------------------------------------------------------------- | -------------------------------------- |
+| 401    | Token rejected                                                | See [Tokens](auth.md#tokens)           |
+| 403    | Account is banned                                             | `Your account has been banned`         |
+| 403    | Not a Zone Manager or an admin (End Employment: not an admin) | `You don't have permission to do this` |
 
 ## Employee Object
 
@@ -86,21 +87,19 @@ Zone Manager always gets their zone's technicians; `role` and `zoneId` only narr
 
 ## End Employment
 
-`DELETE /api/v1/employees/:id` · Zone Manager, Admin
+`DELETE /api/v1/employees/:id` · Admin
 
 Ends an employment and returns the [employee](#employee-object) with `endedAt` set. The user keeps
-their account and any customer profile. An admin can end any employment but an admin's; a Zone
-Manager can end their zone's technicians'. A technician with an active job must hand it over
+their account and any customer profile. Any employment but an admin's can be ended. A technician with an active job must hand it over
 first: the Zone Manager [reassigns](outage.md#assign-technician) it, or the technician finishes it.
 
 **Responses**
 
-| Status | When                                      | Message                                                             |
-| ------ | ----------------------------------------- | ------------------------------------------------------------------- |
-| 200    | Success                                   | `Employment ended successfully`                                     |
-| 400    | Validation failed                         | `Validation of params failed`                                       |
-| 403    | An admin's employment                     | `An admin's employment can't be ended`                              |
-| 403    | Zone Manager, not their zone's technician | `This employee isn't one of your zone's technicians`                |
-| 404    | No employee with this id                  | `Employee not found`                                                |
-| 409    | Already ended                             | `This employment has already ended`                                 |
-| 409    | The technician has an active job          | `This technician has an active job; reassign it or finish it first` |
+| Status | When                             | Message                                                             |
+| ------ | -------------------------------- | ------------------------------------------------------------------- |
+| 200    | Success                          | `Employment ended successfully`                                     |
+| 400    | Validation failed                | `Validation of params failed`                                       |
+| 403    | An admin's employment            | `An admin's employment can't be ended`                              |
+| 404    | No employee with this id         | `Employee not found`                                                |
+| 409    | Already ended                    | `This employment has already ended`                                 |
+| 409    | The technician has an active job | `This technician has an active job; reassign it or finish it first` |

@@ -18,3 +18,13 @@ export const authenticate: RequestHandler = async (req, _res, next) => {
 
   next()
 }
+
+// For routes open to everyone that also know a logged-in user: a token, if sent, must be valid
+export const optionalAuthenticate: RequestHandler = async (req, res, next) => {
+  if (!req.headers.authorization) {
+    next()
+    return
+  }
+
+  await authenticate(req, res, next)
+}

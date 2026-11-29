@@ -1,33 +1,35 @@
 # Job Posting
 
-A **job posting** is an opening in one zone. A Zone Manager posts `TECHNICIAN` jobs for their own
-zone; an admin posts `ZONE_MANAGER` jobs and names the zone. Each manages only the postings of the
-role they hire: a Zone Manager their zone's technician postings, an admin every Zone Manager
-posting.
+A **job posting** is an opening in one zone. Admins post every job, `TECHNICIAN` or
+`ZONE_MANAGER`, and do all the hiring.
 
-Applicants [apply](application.md#apply) while a posting is `OPEN`. It turns `CLOSED` when its poster closes it, or
+Applicants [apply](application.md#apply) while a posting is `OPEN`. It turns `CLOSED` when an admin closes it, or
 once its `deadline` day ends in Dhaka time; nothing has to run for that, reads work it out from
 the date.
+
+Creating, editing (the fields it changed) and deleting a posting are saved to the
+[audit log](admin.md#get-audit-logs) with the admin who did it.
 
 ## Endpoints
 
 `:name` is a path param, `?…` means query params and `{…}` means a request body. Details are in each section.
 
-| Name                                      | Endpoint                          | Access              |
-| ----------------------------------------- | --------------------------------- | ------------------- |
-| [Get Job Postings](#get-job-postings)     | `GET /api/v1/job-postings?…`      | Public              |
-| [Get Job Posting](#get-job-posting)       | `GET /api/v1/job-postings/:id`    | Public              |
-| [Create Job Posting](#create-job-posting) | `POST /api/v1/job-postings`       | Zone Manager, Admin |
-| [Update Job Posting](#update-job-posting) | `PATCH /api/v1/job-postings/:id`  | Zone Manager, Admin |
-| [Delete Job Posting](#delete-job-posting) | `DELETE /api/v1/job-postings/:id` | Zone Manager, Admin |
+| Name                                                      | Endpoint                             | Access |
+| --------------------------------------------------------- | ------------------------------------ | ------ |
+| [Get Job Postings](#get-job-postings)                     | `GET /api/v1/job-postings?…`         | Public |
+| [Get Job Posting](#get-job-posting)                       | `GET /api/v1/job-postings/:id`       | Public |
+| [Get Applications To Review](#get-applications-to-review) | `GET /api/v1/job-postings/to-review` | Admin  |
+| [Create Job Posting](#create-job-posting)                 | `POST /api/v1/job-postings`          | Admin  |
+| [Update Job Posting](#update-job-posting)                 | `PATCH /api/v1/job-postings/:id`     | Admin  |
+| [Delete Job Posting](#delete-job-posting)                 | `DELETE /api/v1/job-postings/:id`    | Admin  |
 
-The endpoints for Zone Managers and admins can also answer:
+The admin endpoints can also answer:
 
-| Status | When                           | Message                                |
-| ------ | ------------------------------ | -------------------------------------- |
-| 401    | Token rejected                 | See [Tokens](auth.md#tokens)           |
-| 403    | Account is banned              | `Your account has been banned`         |
-| 403    | Not a Zone Manager or an admin | `You don't have permission to do this` |
+| Status | When              | Message                                |
+| ------ | ----------------- | -------------------------------------- |
+| 401    | Token rejected    | See [Tokens](auth.md#tokens)           |
+| 403    | Account is banned | `Your account has been banned`         |
+| 403    | Not an admin      | `You don't have permission to do this` |
 
 ## Job Posting Object
 
@@ -102,13 +104,32 @@ Returns one [job posting](#job-posting-object), open or closed. Cached like
 
 ---
 
+## Get Applications To Review
+
+`GET /api/v1/job-postings/to-review` · Admin
+
+How many applications wait on a decision in each posting: submitted or shortlisted, as
+`hiring.applications` counts them in the admin stats. An object of posting id to count; postings
+with none, and deleted ones, are left out. Not cached, since a review changes it.
+
+```json
+{ "8c5e…": 3, "1f0a…": 2 }
+```
+
+**Responses**
+
+| Status | When    | Message                                       |
+| ------ | ------- | --------------------------------------------- |
+| 200    | Success | `Applications to review fetched successfully` |
+
+---
+
 ## Create Job Posting
 
-`POST /api/v1/job-postings` · Zone Manager, Admin
+`POST /api/v1/job-postings` · Admin
 
-Posts a job and returns the [job posting](#job-posting-object), `OPEN`. The poster's role sets the
-posting's: a Zone Manager's is a `TECHNICIAN` job in their zone, an admin's a `ZONE_MANAGER` job in
-`zoneId`. A zone has one Zone Manager, so a Zone Manager posting has one vacancy; hiring checks that
+Posts a job and returns the [job posting](#job-posting-object), `OPEN`: a `role` job in `zoneId`.
+A zone has one Zone Manager, so a Zone Manager posting has one vacancy; hiring checks that
 the zone has none left.
 
 **Body**
@@ -120,7 +141,8 @@ the zone has none left.
 | `vacancies`      | integer | 1–50, default `1`; must be `1` for a Zone Manager posting               |
 | `applicationFee` | integer | Required; 100–10000 taka                                                |
 | `deadline`       | string  | Required; a date like `2026-12-31`, from today to 90 days ahead (Dhaka) |
-| `zoneId`         | string  | Admin: required, a zone UUID. Zone Manager: optional, their own zone    |
+| `role`           | string  | Required; `TECHNICIAN` or `ZONE_MANAGER`                                |
+| `zoneId`         | string  | Required; a zone UUID                                                   |
 
 **Example**
 
@@ -130,28 +152,28 @@ the zone has none left.
   "description": "Restore supply on 11 kV and 0.4 kV lines across Mirpur: fault finding, fuse and breaker work, and storm repairs.",
   "vacancies": 3,
   "applicationFee": 500,
-  "deadline": "2026-12-18"
+  "deadline": "2026-12-18",
+  "role": "TECHNICIAN",
+  "zoneId": "9e44d2cc-5b66-4ed1-be49-39774a53d965"
 }
 ```
 
 **Responses**
 
-| Status | When                                  | Message                                      |
-| ------ | ------------------------------------- | -------------------------------------------- |
-| 201    | Success                               | `Job posting created successfully`           |
-| 400    | Validation failed                     | `Validation of body failed`                  |
-| 400    | Admin, no `zoneId`                    | `Choose the zone this Zone Manager will run` |
-| 400    | Zone Manager posting, `vacancies` ≠ 1 | `A zone has one Zone Manager`                |
-| 403    | Zone Manager, another zone's `zoneId` | `You can only post jobs for your own zone`   |
-| 404    | Zone doesn't exist or is deleted      | `Zone not found`                             |
+| Status | When                                  | Message                            |
+| ------ | ------------------------------------- | ---------------------------------- |
+| 201    | Success                               | `Job posting created successfully` |
+| 400    | Validation failed                     | `Validation of body failed`        |
+| 400    | Zone Manager posting, `vacancies` ≠ 1 | `A zone has one Zone Manager`      |
+| 404    | Zone doesn't exist or is deleted      | `Zone not found`                   |
 
 ---
 
 ## Update Job Posting
 
-`PATCH /api/v1/job-postings/:id` · Zone Manager, Admin
+`PATCH /api/v1/job-postings/:id` · Admin
 
-Changes a posting the caller manages and returns the [job posting](#job-posting-object). Its zone
+Changes a posting and returns the [job posting](#job-posting-object). Its zone
 and role stay. `status` closes it (`CLOSED`) or reopens it (`OPEN`); reopening after the deadline
 needs a new `deadline` in the same request. Once anyone has applied, the fee stays: close the
 posting and post a new one instead. `vacancies` can't go below the applicants already hired.
@@ -176,9 +198,6 @@ rules of [Create Job Posting](#create-job-posting), and `status`: `OPEN` or `CLO
 | 200    | Success                                            | `Job posting updated successfully`                                                    |
 | 400    | Validation failed, or empty body                   | `Validation of params failed` / `Validation of body failed`                           |
 | 400    | Zone Manager posting, `vacancies` ≠ 1              | `A zone has one Zone Manager`                                                         |
-| 403    | Zone Manager, a Zone Manager posting               | `Zone Manager postings are managed by admins`                                         |
-| 403    | Zone Manager, another zone's posting               | `This job posting isn't in your zone`                                                 |
-| 403    | Admin, a technician posting                        | `Technician postings are managed by their zone's Zone Manager`                        |
 | 404    | No job posting with this id, or deleted            | `Job posting not found`                                                               |
 | 409    | `status: OPEN` after the deadline, no new deadline | `The deadline has passed; set a new one to reopen`                                    |
 | 409    | A new `applicationFee` after someone applied       | `People have applied at this fee; close this posting and post a new one to change it` |
@@ -188,9 +207,9 @@ rules of [Create Job Posting](#create-job-posting), and `status`: `OPEN` or `CLO
 
 ## Delete Job Posting
 
-`DELETE /api/v1/job-postings/:id` · Zone Manager, Admin
+`DELETE /api/v1/job-postings/:id` · Admin
 
-Soft deletes a posting the caller manages, so it leaves every list. Returns no `data`. To stop
+Soft deletes a posting, so it leaves every list. Returns no `data`. To stop
 applications but keep it listed, close it with [Update Job Posting](#update-job-posting) instead.
 A posting with [applications](application.md) can't be deleted, since its applicants follow it;
 close it instead.
@@ -201,8 +220,5 @@ close it instead.
 | ------ | --------------------------------------- | ---------------------------------------------------------------- |
 | 200    | Success                                 | `Job posting deleted successfully`                               |
 | 400    | `id` isn't a UUID                       | `Validation of params failed`                                    |
-| 403    | Zone Manager, a Zone Manager posting    | `Zone Manager postings are managed by admins`                    |
-| 403    | Zone Manager, another zone's posting    | `This job posting isn't in your zone`                            |
-| 403    | Admin, a technician posting             | `Technician postings are managed by their zone's Zone Manager`   |
 | 404    | No job posting with this id, or deleted | `Job posting not found`                                          |
 | 409    | Someone has applied                     | `This posting has applications; close it instead of deleting it` |

@@ -1,12 +1,12 @@
 import httpStatus from "http-status"
 
 import type { Prisma } from "../../generated/prisma/client.js"
+import { auditChanges, writeAuditLog } from "../../lib/audit.js"
 import { bumpCache, cached } from "../../lib/cache.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
 import { dhakaDate } from "../../utils/dhaka-time.js"
 import { lockLiveRow } from "../../utils/lock-live-row.js"
-import { managedZoneId } from "../../utils/managed-zone.js"
 import type { AuthUser } from "../auth/auth.user.js"
 import type {
   CreateJobPostingPayload,
@@ -58,10 +58,6 @@ const toPosting = (posting: SelectedPosting, today = dhakaDate()) => ({
 })
 
 const postingNotFound = () => new AppError(httpStatus.NOT_FOUND, "Job posting not found")
-
-// Zone Managers hire technicians; admins hire Zone Managers
-const postedRole = (user: AuthUser) =>
-  user.employee?.role === "ADMIN" ? ("ZONE_MANAGER" as const) : ("TECHNICIAN" as const)
 
 const oneVacancyError = () =>
   new AppError(httpStatus.BAD_REQUEST, "A zone has one Zone Manager", [
@@ -131,29 +127,26 @@ const getJobPosting = (id: string) => {
   })
 }
 
+/*
+Each posting's applications waiting on the admin, submitted or shortlisted (as the admin stats'
+"in review"), by posting id; postings with none are left out. Live, not cached, since a review
+changes it
+*/
+const getToReview = async () => {
+  const groups = await prisma.application.groupBy({
+    by: ["jobPostingId"],
+    where: { status: { in: ["SUBMITTED", "SHORTLISTED"] }, jobPosting: { deletedAt: null } },
+    _count: { _all: true },
+  })
+
+  return Object.fromEntries(groups.map((group) => [group.jobPostingId, group._count._all]))
+}
+
 const createJobPosting = async (user: AuthUser, payload: CreateJobPostingPayload) => {
-  const role = postedRole(user)
-  const { zoneId: requestedZoneId, deadline, ...fields } = payload
-  let zoneId: string
+  const { zoneId, deadline, ...fields } = payload
 
-  if (role === "TECHNICIAN") {
-    zoneId = managedZoneId(user)
-
-    if (requestedZoneId && requestedZoneId !== zoneId) {
-      throw new AppError(httpStatus.FORBIDDEN, "You can only post jobs for your own zone")
-    }
-  } else {
-    if (!requestedZoneId) {
-      throw new AppError(httpStatus.BAD_REQUEST, "Choose the zone this Zone Manager will run", [
-        { path: "zoneId", message: "Required" },
-      ])
-    }
-
-    if (fields.vacancies !== 1) {
-      throw oneVacancyError()
-    }
-
-    zoneId = requestedZoneId
+  if (fields.role === "ZONE_MANAGER" && fields.vacancies !== 1) {
+    throw oneVacancyError()
   }
 
   const posting = await prisma.$transaction(async (tx) => {
@@ -164,21 +157,35 @@ const createJobPosting = async (user: AuthUser, payload: CreateJobPostingPayload
       ])
     }
 
-    return tx.jobPosting.create({
-      data: { ...fields, zoneId, role, deadline: toDateValue(deadline), createdById: user.id },
+    const created = await tx.jobPosting.create({
+      data: { ...fields, zoneId, deadline: toDateValue(deadline), createdById: user.id },
       select: postingSelect,
     })
+
+    await writeAuditLog(tx, {
+      actorId: user.id,
+      action: "JOB_POSTING_CREATED",
+      entityType: "JOB_POSTING",
+      entityId: created.id,
+      after: {
+        title: fields.title,
+        role: fields.role,
+        zoneId,
+        vacancies: fields.vacancies,
+        applicationFee: fields.applicationFee,
+        deadline,
+      },
+    })
+
+    return created
   })
   await bumpCache("jobs")
 
   return toPosting(posting)
 }
 
-/*
-The live posting, if this user manages it: a Zone Manager their zone's technician postings, an
-admin every Zone Manager posting
-*/
-export const findManagedPosting = async (user: AuthUser, id: string) => {
+// The live posting, for an admin to edit or review
+export const findLivePosting = async (id: string) => {
   const posting = await prisma.jobPosting.findFirst({
     where: { id, deletedAt: null },
     select: { id: true, role: true, zoneId: true, status: true, deadline: true },
@@ -188,24 +195,11 @@ export const findManagedPosting = async (user: AuthUser, id: string) => {
     throw postingNotFound()
   }
 
-  if (postedRole(user) === "ZONE_MANAGER") {
-    if (posting.role !== "ZONE_MANAGER") {
-      throw new AppError(
-        httpStatus.FORBIDDEN,
-        "Technician postings are managed by their zone's Zone Manager",
-      )
-    }
-  } else if (posting.role !== "TECHNICIAN") {
-    throw new AppError(httpStatus.FORBIDDEN, "Zone Manager postings are managed by admins")
-  } else if (posting.zoneId !== managedZoneId(user)) {
-    throw new AppError(httpStatus.FORBIDDEN, "This job posting isn't in your zone")
-  }
-
   return posting
 }
 
-const updateJobPosting = async (user: AuthUser, id: string, payload: UpdateJobPostingPayload) => {
-  const posting = await findManagedPosting(user, id)
+const updateJobPosting = async (actorId: string, id: string, payload: UpdateJobPostingPayload) => {
+  const posting = await findLivePosting(id)
   const { deadline, ...fields } = payload
 
   if (posting.role === "ZONE_MANAGER" && fields.vacancies !== undefined && fields.vacancies !== 1) {
@@ -229,12 +223,21 @@ const updateJobPosting = async (user: AuthUser, id: string, payload: UpdateJobPo
       throw postingNotFound()
     }
 
-    if (fields.applicationFee !== undefined) {
-      const current = await tx.jobPosting.findUniqueOrThrow({
-        where: { id },
-        select: { applicationFee: true, _count: { select: { applications: true } } },
-      })
+    // Read under the lock: the fee check needs it, and the audit log records what changed
+    const current = await tx.jobPosting.findUniqueOrThrow({
+      where: { id },
+      select: {
+        title: true,
+        description: true,
+        vacancies: true,
+        applicationFee: true,
+        status: true,
+        deadline: true,
+        _count: { select: { applications: true } },
+      },
+    })
 
+    if (fields.applicationFee !== undefined) {
       // Everyone applies at the same fee
       if (current.applicationFee !== fields.applicationFee && current._count.applications > 0) {
         throw new AppError(
@@ -268,6 +271,21 @@ const updateJobPosting = async (user: AuthUser, id: string, payload: UpdateJobPo
         ...(deadline !== undefined && { deadline: toDateValue(deadline) }),
       },
     })
+
+    const changes = auditChanges(
+      { ...current, deadline: toDateString(current.deadline), _count: undefined },
+      { ...fields, deadline },
+    )
+
+    if (changes) {
+      await writeAuditLog(tx, {
+        actorId,
+        action: "JOB_POSTING_UPDATED",
+        entityType: "JOB_POSTING",
+        entityId: id,
+        ...changes,
+      })
+    }
   })
 
   await bumpCache("jobs")
@@ -281,8 +299,8 @@ const updateJobPosting = async (user: AuthUser, id: string, payload: UpdateJobPo
 Soft delete: the posting leaves every list. One with applications stays, since its applicants paid
 and follow it in their dashboard; closing it stops new ones
 */
-const deleteJobPosting = async (user: AuthUser, id: string) => {
-  await findManagedPosting(user, id)
+const deleteJobPosting = async (actorId: string, id: string) => {
+  await findLivePosting(id)
 
   await prisma.$transaction(async (tx) => {
     // Applying holds the posting FOR SHARE, so an application can't slip in after the count
@@ -297,7 +315,20 @@ const deleteJobPosting = async (user: AuthUser, id: string) => {
       )
     }
 
-    await tx.jobPosting.update({ where: { id }, data: { deletedAt: new Date() } })
+    const deleted = await tx.jobPosting.update({
+      where: { id },
+      data: { deletedAt: new Date() },
+      select: { title: true, deletedAt: true },
+    })
+
+    await writeAuditLog(tx, {
+      actorId,
+      action: "JOB_POSTING_DELETED",
+      entityType: "JOB_POSTING",
+      entityId: id,
+      before: { title: deleted.title, deletedAt: null },
+      after: { deletedAt: deleted.deletedAt?.toISOString() ?? null },
+    })
   })
 
   await bumpCache("jobs")
@@ -306,6 +337,7 @@ const deleteJobPosting = async (user: AuthUser, id: string) => {
 export const jobPostingService = {
   getJobPostings,
   getJobPosting,
+  getToReview,
   createJobPosting,
   updateJobPosting,
   deleteJobPosting,

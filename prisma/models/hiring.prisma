@@ -1,6 +1,5 @@
 /**
- * A job opening in one zone. A Zone Manager posts TECHNICIAN jobs for their zone; an admin posts
- * ZONE_MANAGER jobs. Applying closes when the posting is CLOSED or after its deadline, a Dhaka
+ * A job opening in one zone, posted by an admin for TECHNICIAN or ZONE_MANAGER. Applying closes when the posting is CLOSED or after its deadline, a Dhaka
  * calendar day, ends; reads work that out from the date, so no job has to close it
  */
 model JobPosting {
@@ -33,32 +32,38 @@ enum JobPostingStatus {
 }
 
 /**
- * A user's application for a job posting, with their phone and a PDF CV on Cloudinary. It waits
- * for the fee (PAYMENT_PENDING) and is SUBMITTED once paid; the poster then shortlists, hires or
- * rejects it; reviewedById is who made the last of those changes
+ * An application for a job posting: the applicant's name, email, phone and a PDF CV on
+ * Cloudinary. Anyone can apply, logged in or not: a visitor proves the email with a code, a
+ * logged-in user applies with their account's email. The applicant follows it through a secret
+ * link (statusToken). It waits for the fee (PAYMENT_PENDING) and is SUBMITTED once paid; an admin
+ * then shortlists, hires or rejects it; reviewedById is who made the last of those changes
  */
 model Application {
   id           String            @id @default(uuid())
   jobPostingId String            @map("job_posting_id")
-  userId       String            @map("user_id")
+  // Lowercased; the user with this email is the one hired
+  email        String
+  name         String
   phone        String
   cvUrl        String            @map("cv_url")
   // Deletes the file if the application is never saved
   cvPublicId   String            @map("cv_public_id")
+  // Random, in the status link emailed to the applicant
+  statusToken  String            @map("status_token")
   status       ApplicationStatus @default(PAYMENT_PENDING)
   reviewedById String?           @map("reviewed_by_id")
   createdAt    DateTime          @default(now()) @map("created_at")
   updatedAt    DateTime          @updatedAt @map("updated_at")
 
   jobPosting JobPosting @relation(fields: [jobPostingId], references: [id])
-  user       User       @relation("ApplicationApplicant", fields: [userId], references: [id])
   reviewedBy User?      @relation("ApplicationReviewer", fields: [reviewedById], references: [id])
   payments   Payment[]
   employee   Employee?
 
-  @@unique([jobPostingId, userId])
+  @@unique([jobPostingId, email])
+  @@unique([statusToken])
   @@index([jobPostingId, status])
-  @@index([userId])
+  @@index([email])
   @@map("applications")
 }
 

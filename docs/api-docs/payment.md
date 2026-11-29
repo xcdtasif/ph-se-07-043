@@ -1,23 +1,25 @@
 # Payment
 
-A **payment** is one Stripe Checkout session for an [application](application.md)'s fee, in
-`bdt`. Paying is the step that turns an application from `PAYMENT_PENDING` into `SUBMITTED`.
+A **payment** is one Stripe Checkout session in `bdt`, for an [application](application.md)'s fee
+or an approved [service request](service-request.md)'s fee. Paying turns an application from
+`PAYMENT_PENDING` into `SUBMITTED`, and applies a service request (`COMPLETED`).
 
-Only Stripe's signed webhook changes a payment's `status`. `COMPLETED` submits the application;
-`FAILED` means the session expired unpaid, and the applicant can pay again. A `PENDING` payment's
+Only Stripe's signed webhook changes a payment's `status`. `COMPLETED` submits the application or
+applies the request; `FAILED` means the session expired unpaid, and the user can pay again. A `PENDING` payment's
 checkout stays open for 35 minutes.
 
 ## Endpoints
 
 `:name` is a path param, `?…` means query params and `{…}` means a request body. Details are in each section.
 
-| Name                                        | Endpoint                            | Access                        |
-| ------------------------------------------- | ----------------------------------- | ----------------------------- |
-| [Pay Application Fee](#pay-application-fee) | `POST /api/v1/applications/:id/pay` | Authenticated, its applicant  |
-| [Get My Payments](#get-my-payments)         | `GET /api/v1/payments/me?…`         | Authenticated                 |
-| [Download Invoice](#download-invoice)       | `GET /api/v1/payments/:id/invoice`  | Authenticated, payer or Admin |
-| [Get All Payments](#get-all-payments)       | `GET /api/v1/admin/payments?…`      | Admin                         |
-| [Stripe Webhook](#stripe-webhook)           | `POST /api/v1/stripe/webhook`       | Stripe (signed)               |
+| Name                                                  | Endpoint                                      | Access                        |
+| ----------------------------------------------------- | --------------------------------------------- | ----------------------------- |
+| [Pay Application Fee](#pay-application-fee)           | `POST /api/v1/applications/status/:token/pay` | Public, with a status link    |
+| [Pay Service Fee](service-request.md#pay-service-fee) | `POST /api/v1/service-requests/:id/pay`       | Authenticated, its requester  |
+| [Get My Payments](#get-my-payments)                   | `GET /api/v1/payments/me?…`                   | Authenticated                 |
+| [Download Invoice](#download-invoice)                 | `GET /api/v1/payments/:id/invoice`            | Authenticated, payer or Admin |
+| [Get All Payments](#get-all-payments)                 | `GET /api/v1/admin/payments?…`                | Admin                         |
+| [Stripe Webhook](#stripe-webhook)                     | `POST /api/v1/stripe/webhook`                 | Stripe (signed)               |
 
 The endpoints for users can also answer:
 
@@ -33,8 +35,9 @@ Stripe's own failures answer `429 Payment provider is busy, try again`,
 
 ## Payment Object
 
-`amount` is in whole taka: the posting's fee when the checkout opened. `paidAt` and
-`invoiceNumber` are set once it's `COMPLETED`. `application` shows where the application stands.
+`amount` is in whole taka: the posting's or the request's fee when the checkout opened. `paidAt`
+and `invoiceNumber` are set once it's `COMPLETED`. One of `application` and `serviceRequest` is set,
+showing where that application or request stands; the other is `null`.
 
 ```json
 {
@@ -55,6 +58,29 @@ Stripe's own failures answer `429 Payment provider is busy, try again`,
       "role": "TECHNICIAN",
       "zone": { "id": "ebab1cc6-4368-4767-b2f1-460cc8e371b3", "name": "Mirpur", "code": "MIR" }
     }
+  },
+  "serviceRequest": null
+}
+```
+
+A service request's payment:
+
+```json
+{
+  "id": "2f70b45c-8d1e-4b6a-9c3f-1a2b3c4d5e6f",
+  "amount": 1500,
+  "currency": "bdt",
+  "status": "COMPLETED",
+  "paidAt": "2026-11-28T12:15:20.000Z",
+  "invoiceNumber": "GL-20261128-2F70B45C",
+  "createdAt": "2026-11-28T12:15:10.000Z",
+  "updatedAt": "2026-11-28T12:15:20.000Z",
+  "application": null,
+  "serviceRequest": {
+    "id": "5b9e7c1d-2a3f-4e8b-9d6c-0f1e2a3b4c5d",
+    "type": "CONNECTION",
+    "status": "COMPLETED",
+    "area": { "id": "a9f2a0dc-1c48-48da-81ad-0bb50e91bbfe", "name": "Mirpur 10, Block A" }
   }
 }
 ```
@@ -63,32 +89,34 @@ Stripe's own failures answer `429 Payment provider is busy, try again`,
 
 ## Pay Application Fee
 
-`POST /api/v1/applications/:id/pay` · Authenticated, its applicant
+`POST /api/v1/applications/status/:token/pay` · Public, with a status link
 
-Returns the `PENDING` [payment](#payment-object) plus `checkoutUrl`, Stripe's hosted page to pay
-on. While a checkout is still open, the same one comes back, so a user who closed the tab or
-clicked twice has one payable session. The posting must still be open. After paying, Stripe
-redirects to `CLIENT_URL/payments/success?session_id=…` (cancelling, to `CLIENT_URL/payments/cancel`);
-the application is `SUBMITTED` once the webhook arrives, usually within seconds.
+Opens the checkout for the fee of the application whose `statusToken` is `:token`, so whoever holds
+the [status link](application.md) can pay, with or without an account. Returns the `PENDING`
+[payment](#payment-object) plus `checkoutUrl`, Stripe's hosted page to pay on. While a checkout is
+still open, the same one comes back, so someone who closed the tab or clicked twice has one payable
+session. The posting must still be open. Stripe brings the payer back to the status page,
+`CLIENT_URL/applications/status/<token>`, with `?paid=1` after paying; the application is
+`SUBMITTED` once the webhook arrives, usually within seconds. Limited to 20 tries per IP per hour.
 
 Test card: `4242 4242 4242 4242`, any future expiry date, any CVC.
 
 **Example**
 
-`POST /api/v1/applications/103c8c36-1679-4a8c-b7dc-9aba90bec514/pay`
+`POST /api/v1/applications/status/pV3h0Yk9cXl2b1Jt8sQe4uWm7nAz6dFg/pay`
 
 **Responses**
 
-| Status | When                                       | Message                                   |
-| ------ | ------------------------------------------ | ----------------------------------------- |
-| 200    | Success                                    | `Checkout ready; open checkoutUrl to pay` |
-| 400    | `id` isn't a UUID                          | `Validation of params failed`             |
-| 403    | Someone else's application                 | `This application isn't yours`            |
-| 404    | No application with this id                | `Application not found`                   |
-| 409    | Not `PAYMENT_PENDING` any more             | `This application's fee is already paid`  |
-| 409    | The posting is closed or past its deadline | `This job posting is closed`              |
-| 409    | Paid, and the webhook hasn't arrived yet   | `Your payment is being processed`         |
-| 502    | Stripe gave no checkout page               | `Couldn't create a checkout session`      |
+| Status | When                                       | Message                                     |
+| ------ | ------------------------------------------ | ------------------------------------------- |
+| 200    | Success                                    | `Checkout ready; open checkoutUrl to pay`   |
+| 400    | `token` isn't a status link's              | `Validation of params failed`               |
+| 404    | No application with this token             | `Application not found`                     |
+| 409    | Not `PAYMENT_PENDING` any more             | `This application's fee is already paid`    |
+| 409    | The posting is closed or past its deadline | `This job posting is closed`                |
+| 409    | Paid, and the webhook hasn't arrived yet   | `Your payment is being processed`           |
+| 429    | Over 20 tries in an hour                   | `Too many requests, try again in N seconds` |
+| 502    | Stripe gave no checkout page               | `Couldn't create a checkout session`        |
 
 ---
 
@@ -96,8 +124,9 @@ Test card: `4242 4242 4242 4242`, any future expiry date, any CVC.
 
 `GET /api/v1/payments/me?…` · Authenticated
 
-Lists the caller's [payments](#payment-object), newest first. `meta` holds `page`, `limit` and
-`total`. The success page finds its payment with `sessionId`, the `session_id` Stripe put in its
+Lists the caller's [payments](#payment-object), newest first: their service requests' and those of
+every application made with their email, logged in or not. `meta` holds `page`, `limit` and
+`total`. The success page, where Stripe returns after a service fee, finds its payment with `sessionId`, the `session_id` Stripe put in its
 URL.
 
 **Query**
@@ -127,7 +156,7 @@ URL.
 `GET /api/v1/payments/:id/invoice` · Authenticated, payer or Admin
 
 Returns the invoice of a `COMPLETED` payment as a PDF (`Content-Type: application/pdf`), saved as
-`invoice-<invoiceNumber>.pdf`. It's the same invoice the webhook emails to the payer, built afresh
+`invoice-<invoiceNumber>.pdf`. An application's payer is the account with its email. It's the same invoice the webhook emails to the payer, built afresh
 on each request, so a lost email doesn't lose the invoice. Errors answer in JSON as usual.
 
 **Example**
@@ -150,8 +179,8 @@ on each request, so a lost email doesn't lose the invoice. Errors answer in JSON
 
 `GET /api/v1/admin/payments?…` · Admin
 
-Lists every [payment](#payment-object), newest first, with the payer added to `application` as
-`user`. `meta` holds `page`, `limit` and `total`.
+Lists every [payment](#payment-object), newest first, with who paid: the applicant's `name` and
+`email` on `application`, the requester's account as `user` on `serviceRequest`. `meta` holds `page`, `limit` and `total`.
 
 **Query**
 
@@ -188,12 +217,10 @@ Lists every [payment](#payment-object), newest first, with the payer added to `a
         "role": "ZONE_MANAGER",
         "zone": { "id": "e7eb61e2-89f3-4967-8a4f-5039a23416a9", "name": "Uttara", "code": "UTT" }
       },
-      "user": {
-        "id": "ebc6183f-f6bb-4c04-8e1d-e1282a8fffb3",
-        "name": "Customer 01",
-        "email": "customer01@example.com"
-      }
-    }
+      "name": "Customer 01",
+      "email": "customer01@example.com"
+    },
+    "serviceRequest": null
   }
 ]
 ```
@@ -213,8 +240,10 @@ Lists every [payment](#payment-object), newest first, with the payer added to `a
 
 Called by Stripe, not by clients: the `Stripe-Signature` header is checked against the raw body
 with `STRIPE_WEBHOOK_SECRET`. `checkout.session.completed` (paid) marks the payment `COMPLETED` with
-its `invoiceNumber` and submits the application in one transaction, with an audit log entry, then
-emails the payer the [invoice](#download-invoice) PDF; a failed email is only logged.
+its `invoiceNumber` and, in the same transaction with the audit log entries, submits the application
+or applies the service request (creates the customer, or switches its area, address and meter). It
+then emails the payer the [invoice](#download-invoice) PDF, and for a request a "done" email; a
+failed email is only logged. A request cancelled while its checkout was open stays cancelled.
 `checkout.session.expired` marks it `FAILED`. Stripe retries deliveries, so an event for a payment
 that's no longer `PENDING` changes nothing and sends no second email. Locally, `pn stripe:listen` forwards the events here.
 

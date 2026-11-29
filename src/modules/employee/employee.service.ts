@@ -70,13 +70,11 @@ const getEmployees = async (user: AuthUser, query: EmployeeListQuery) => {
 }
 
 /*
-Ends an employment; the row stays as history. The row is locked, so a job can't be assigned
+Ends an employment (admins only); the row stays as history. The row is locked, so a job can't be assigned
 while the technician leaves, and a technician with an active job must hand it over first
 */
-const endEmployment = async (user: AuthUser, id: string) => {
-  const isAdmin = user.employee?.role === "ADMIN"
-
-  return prisma.$transaction(async (tx) => {
+const endEmployment = async (user: AuthUser, id: string) =>
+  prisma.$transaction(async (tx) => {
     const employee = (await lockEmployee(tx, id))
       ? await tx.employee.findUnique({
           where: { id },
@@ -88,12 +86,8 @@ const endEmployment = async (user: AuthUser, id: string) => {
       throw new AppError(httpStatus.NOT_FOUND, "Employee not found")
     }
 
-    if (isAdmin && employee.role === "ADMIN") {
+    if (employee.role === "ADMIN") {
       throw new AppError(httpStatus.FORBIDDEN, "An admin's employment can't be ended")
-    }
-
-    if (!isAdmin && (employee.role !== "TECHNICIAN" || employee.zoneId !== managedZoneId(user))) {
-      throw new AppError(httpStatus.FORBIDDEN, "This employee isn't one of your zone's technicians")
     }
 
     if (employee.endedAt) {
@@ -129,6 +123,5 @@ const endEmployment = async (user: AuthUser, id: string) => {
 
     return toEmployee(ended)
   })
-}
 
 export const employeeService = { getEmployees, endEmployment }
