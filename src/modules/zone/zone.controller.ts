@@ -21,7 +21,7 @@ const createZone = async (req: Request<{}, {}, CreateZonePayload>, res: Response
     success: true,
     statusCode: httpStatus.CREATED,
     message: "Zone created successfully",
-    data: await zoneService.createZone(req.body),
+    data: await zoneService.createZone(requestUser(req).id, req.body),
   })
 }
 
@@ -30,7 +30,7 @@ const updateZone = async (req: Request<IdParams, {}, UpdateZonePayload>, res: Re
     success: true,
     statusCode: httpStatus.OK,
     message: "Zone updated successfully",
-    data: await zoneService.updateZone(req.params.id, req.body),
+    data: await zoneService.updateZone(requestUser(req).id, req.params.id, req.body),
   })
 }
 

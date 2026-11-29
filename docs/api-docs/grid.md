@@ -10,8 +10,8 @@ dropped as soon as the grid changes.
 **Deleting is soft.** A deleted zone, feeder or area disappears from every read and can't be used
 again, but its row stays for history, and its code or name is free for a new one. A delete is
 refused while something still depends on the row: a zone with feeders or employees, a feeder with
-areas or upcoming load shedding slots, an area with customers. Every delete is saved to the audit
-log with the admin who made it.
+areas or upcoming load shedding slots, an area with active customers or open service requests. Every create, edit and delete is
+saved to the audit log with the admin who made it; an edit records only what it changed.
 
 ## Endpoints
 
@@ -401,10 +401,11 @@ Soft deletes an area. Returns no `data`.
 
 **Responses**
 
-| Status | When                              | Message                                       |
-| ------ | --------------------------------- | --------------------------------------------- |
-| 200    | Success                           | `Area deleted successfully`                   |
-| 400    | `id` isn't a UUID                 | `Validation of params failed`                 |
-| 404    | No area with this id, or deleted  | `Area not found`                              |
-| 409    | Customers have this as their area | `Customers are still registered in this area` |
-| 409    | The area is in an active outage   | `This area has an active outage`              |
+| Status | When                               | Message                                       |
+| ------ | ---------------------------------- | --------------------------------------------- |
+| 200    | Success                            | `Area deleted successfully`                   |
+| 400    | `id` isn't a UUID                  | `Validation of params failed`                 |
+| 404    | No area with this id, or deleted   | `Area not found`                              |
+| 409    | The area has active customers      | `Customers are still registered in this area` |
+| 409    | The area has open service requests | `This area has open service requests`         |
+| 409    | The area is in an active outage    | `This area has an active outage`              |

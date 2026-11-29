@@ -1,7 +1,7 @@
 import httpStatus from "http-status"
 
 import type { Prisma } from "../../generated/prisma/client.js"
-import { writeAuditLog } from "../../lib/audit.js"
+import { auditChanges, writeAuditLog } from "../../lib/audit.js"
 import { bumpCache, cached } from "../../lib/cache.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
@@ -78,7 +78,7 @@ const findAreas = async ({ page, limit, search, zoneId, feederId }: AreaListQuer
 const getAllAreas = (query: AreaListQuery) =>
   cached("grid", `areas:${JSON.stringify(query)}`, () => findAreas(query))
 
-const createArea = async ({ feederId, name }: CreateAreaPayload) => {
+const createArea = async (adminId: string, { feederId, name }: CreateAreaPayload) => {
   const area = await prisma.$transaction(async (tx) => {
     // Holds the feeder until the area is saved, so the feeder can't be deleted meanwhile
     if (!(await lockLiveRow(tx, "feeders", feederId, "SHARE"))) {
@@ -89,17 +89,27 @@ const createArea = async ({ feederId, name }: CreateAreaPayload) => {
 
     await assertNameFree(tx, feederId, name)
 
-    return tx.area.create({ data: { feederId, name }, select: areaSelect })
+    const created = await tx.area.create({ data: { feederId, name }, select: areaSelect })
+
+    await writeAuditLog(tx, {
+      actorId: adminId,
+      action: "AREA_CREATED",
+      entityType: "AREA",
+      entityId: created.id,
+      after: { name, feederId },
+    })
+
+    return created
   })
   await bumpCache("grid")
 
   return area
 }
 
-const updateArea = async (id: string, { name }: UpdateAreaPayload) => {
+const updateArea = async (adminId: string, id: string, { name }: UpdateAreaPayload) => {
   const area = await prisma.area.findFirst({
     where: { id, deletedAt: null },
-    select: { feederId: true },
+    select: { name: true, feederId: true },
   })
 
   if (!area) {
@@ -108,10 +118,25 @@ const updateArea = async (id: string, { name }: UpdateAreaPayload) => {
 
   await assertNameFree(prisma, area.feederId, name, id)
 
-  const updated = await prisma.area.update({
-    where: { id, deletedAt: null },
-    data: { name },
-    select: areaSelect,
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.area.update({
+      where: { id, deletedAt: null },
+      data: { name },
+      select: areaSelect,
+    })
+    const changes = auditChanges({ name: area.name }, { name })
+
+    if (changes) {
+      await writeAuditLog(tx, {
+        actorId: adminId,
+        action: "AREA_UPDATED",
+        entityType: "AREA",
+        entityId: id,
+        ...changes,
+      })
+    }
+
+    return saved
   })
   // Outages show area names; slots don't
   await bumpCache("grid", "outages")
@@ -125,10 +150,18 @@ const deleteArea = async (adminId: string, id: string) => {
       throw areaNotFound()
     }
 
-    const customers = await tx.customer.count({ where: { areaId: id } })
+    // Requests and connections lock the area FOR SHARE, so this can't miss one being added
+    const [customers, openRequests] = await Promise.all([
+      tx.customer.count({ where: { areaId: id, endedAt: null } }),
+      tx.serviceRequest.count({ where: { areaId: id, status: { in: ["PENDING", "APPROVED"] } } }),
+    ])
 
     if (customers > 0) {
       throw new AppError(httpStatus.CONFLICT, "Customers are still registered in this area")
+    }
+
+    if (openRequests > 0) {
+      throw new AppError(httpStatus.CONFLICT, "This area has open service requests")
     }
 
     // Confirming an outage locks its areas FOR UPDATE too, so this can't miss one being confirmed

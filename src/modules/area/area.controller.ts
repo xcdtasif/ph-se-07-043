@@ -24,7 +24,7 @@ const createArea = async (req: Request<{}, {}, CreateAreaPayload>, res: Response
     success: true,
     statusCode: httpStatus.CREATED,
     message: "Area created successfully",
-    data: await areaService.createArea(req.body),
+    data: await areaService.createArea(requestUser(req).id, req.body),
   })
 }
 
@@ -33,7 +33,7 @@ const updateArea = async (req: Request<IdParams, {}, UpdateAreaPayload>, res: Re
     success: true,
     statusCode: httpStatus.OK,
     message: "Area updated successfully",
-    data: await areaService.updateArea(req.params.id, req.body),
+    data: await areaService.updateArea(requestUser(req).id, req.params.id, req.body),
   })
 }
 

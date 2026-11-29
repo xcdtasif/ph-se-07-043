@@ -1,6 +1,6 @@
 import httpStatus from "http-status"
 
-import { writeAuditLog } from "../../lib/audit.js"
+import { auditChanges, writeAuditLog } from "../../lib/audit.js"
 import { bumpCache, cached } from "../../lib/cache.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
@@ -34,7 +34,7 @@ const getAllFeeders = ({ zoneId }: FeederListQuery) =>
     }),
   )
 
-const createFeeder = async (payload: CreateFeederPayload) => {
+const createFeeder = async (adminId: string, payload: CreateFeederPayload) => {
   await assertCodeFree(payload.code)
 
   const feeder = await prisma.$transaction(async (tx) => {
@@ -45,17 +45,27 @@ const createFeeder = async (payload: CreateFeederPayload) => {
       ])
     }
 
-    return tx.feeder.create({ data: payload, select: feederSelect })
+    const created = await tx.feeder.create({ data: payload, select: feederSelect })
+
+    await writeAuditLog(tx, {
+      actorId: adminId,
+      action: "FEEDER_CREATED",
+      entityType: "FEEDER",
+      entityId: created.id,
+      after: { name: payload.name, code: payload.code, zoneId: payload.zoneId },
+    })
+
+    return created
   })
   await bumpCache("grid")
 
   return feeder
 }
 
-const updateFeeder = async (id: string, { name, code }: UpdateFeederPayload) => {
+const updateFeeder = async (adminId: string, id: string, { name, code }: UpdateFeederPayload) => {
   const feeder = await prisma.feeder.findFirst({
     where: { id, deletedAt: null },
-    select: { id: true },
+    select: { name: true, code: true },
   })
 
   if (!feeder) {
@@ -66,10 +76,25 @@ const updateFeeder = async (id: string, { name, code }: UpdateFeederPayload) => 
     await assertCodeFree(code, id)
   }
 
-  const updated = await prisma.feeder.update({
-    where: { id, deletedAt: null },
-    data: { ...(name && { name }), ...(code && { code }) },
-    select: feederSelect,
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.feeder.update({
+      where: { id, deletedAt: null },
+      data: { ...(name && { name }), ...(code && { code }) },
+      select: feederSelect,
+    })
+    const changes = auditChanges(feeder, { name, code })
+
+    if (changes) {
+      await writeAuditLog(tx, {
+        actorId: adminId,
+        action: "FEEDER_UPDATED",
+        entityType: "FEEDER",
+        entityId: id,
+        ...changes,
+      })
+    }
+
+    return saved
   })
   await bumpCache("grid", "schedules", "outages")
 

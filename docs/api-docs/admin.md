@@ -30,7 +30,7 @@ Every endpoint can also answer:
 
 Returns the company as it stands now.
 
-- `users`: every account, the banned ones, customers (users with a customer profile), and the
+- `users`: every account, the banned ones, customers (users with an active connection), and the
   active employees by role.
 - `grid`: zones, feeders and areas that aren't deleted.
 - `outages`: every outage by status; `active` ones aren't restored yet.
@@ -92,24 +92,41 @@ was rolled back.
 - `actor` is who acted, or `null` when the system did (a payment completed by Stripe's webhook).
 - `entityType` and `entityId` name the changed record.
 - `before` and `after` hold the fields that changed, or `null` when there's nothing to show (a new
-  outage has no `before`).
+  outage has no `before`). An edit records only the fields it changed, and saving the same values
+  writes no entry.
 
-| `action`                     | `entityType`  | Written when                                     |
-| ---------------------------- | ------------- | ------------------------------------------------ |
-| `USER_BANNED`                | `USER`        | An admin bans a user                             |
-| `USER_UNBANNED`              | `USER`        | An admin unbans a user                           |
-| `ZONE_DELETED`               | `ZONE`        | An admin deletes a zone                          |
-| `FEEDER_DELETED`             | `FEEDER`      | An admin deletes a feeder                        |
-| `AREA_DELETED`               | `AREA`        | An admin deletes an area                         |
-| `SLOT_CANCELLED`             | `SLOT`        | A Zone Manager cancels a load shedding slot      |
-| `SCHEDULE_DAY_CONFIRMED`     | `ZONE`        | A Zone Manager confirms a day's slots            |
-| `OUTAGE_CONFIRMED`           | `OUTAGE`      | A Zone Manager confirms an outage                |
-| `OUTAGE_ASSIGNED`            | `OUTAGE`      | A Zone Manager assigns or reassigns a technician |
-| `OUTAGE_STATUS_CHANGED`      | `OUTAGE`      | A technician starts work or restores power       |
-| `EMPLOYMENT_ENDED`           | `EMPLOYEE`    | An employment is ended                           |
-| `PAYMENT_COMPLETED`          | `PAYMENT`     | Stripe's webhook completes a payment             |
-| `APPLICATION_STATUS_CHANGED` | `APPLICATION` | An application is shortlisted, hired or rejected |
-| `EMPLOYEE_HIRED`             | `EMPLOYEE`    | A hire creates an employee                       |
+| `action`                     | `entityType`      | Written when                                     |
+| ---------------------------- | ----------------- | ------------------------------------------------ |
+| `USER_BANNED`                | `USER`            | An admin bans a user                             |
+| `USER_UNBANNED`              | `USER`            | An admin unbans a user                           |
+| `ZONE_DELETED`               | `ZONE`            | An admin deletes a zone                          |
+| `FEEDER_DELETED`             | `FEEDER`          | An admin deletes a feeder                        |
+| `AREA_DELETED`               | `AREA`            | An admin deletes an area                         |
+| `SLOT_CANCELLED`             | `SLOT`            | A Zone Manager cancels a load shedding slot      |
+| `SCHEDULE_DAY_CONFIRMED`     | `ZONE`            | A Zone Manager confirms a day's slots            |
+| `OUTAGE_CONFIRMED`           | `OUTAGE`          | A Zone Manager confirms an outage                |
+| `OUTAGE_ASSIGNED`            | `OUTAGE`          | A Zone Manager assigns or reassigns a technician |
+| `OUTAGE_STATUS_CHANGED`      | `OUTAGE`          | A technician starts work or restores power       |
+| `EMPLOYMENT_ENDED`           | `EMPLOYEE`        | An employment is ended                           |
+| `PAYMENT_COMPLETED`          | `PAYMENT`         | Stripe's webhook completes a payment             |
+| `APPLICATION_STATUS_CHANGED` | `APPLICATION`     | An application is shortlisted, hired or rejected |
+| `EMPLOYEE_HIRED`             | `EMPLOYEE`        | A hire creates an employee                       |
+| `SERVICE_REQUEST_APPROVED`   | `SERVICE_REQUEST` | A Zone Manager approves a service request        |
+| `SERVICE_REQUEST_REJECTED`   | `SERVICE_REQUEST` | A Zone Manager rejects a service request         |
+| `SERVICE_REQUEST_COMPLETED`  | `SERVICE_REQUEST` | A paid request is applied (actor `null`)         |
+| `CUSTOMER_DISCONNECTED`      | `CUSTOMER`        | A connection ends (request or Zone Manager)      |
+| `CUSTOMER_ADDRESS_CORRECTED` | `CUSTOMER`        | A Zone Manager corrects an address               |
+| `SERVICE_FEE_CHANGED`        | `SERVICE_FEE`     | An admin changes a service fee                   |
+| `ZONE_CREATED`               | `ZONE`            | An admin adds a zone                             |
+| `ZONE_UPDATED`               | `ZONE`            | An admin renames a zone or changes its code      |
+| `FEEDER_CREATED`             | `FEEDER`          | An admin adds a feeder                           |
+| `FEEDER_UPDATED`             | `FEEDER`          | An admin renames a feeder or changes its code    |
+| `AREA_CREATED`               | `AREA`            | An admin adds an area                            |
+| `AREA_UPDATED`               | `AREA`            | An admin renames an area                         |
+| `JOB_POSTING_CREATED`        | `JOB_POSTING`     | An admin posts a job                             |
+| `JOB_POSTING_UPDATED`        | `JOB_POSTING`     | An admin edits, closes or reopens a posting      |
+| `JOB_POSTING_DELETED`        | `JOB_POSTING`     | An admin deletes a posting                       |
+| `OUTAGE_REPORT_DISMISSED`    | `OUTAGE_REPORT`   | A Zone Manager dismisses an outage report        |
 
 **Query**
 

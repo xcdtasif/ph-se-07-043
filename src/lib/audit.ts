@@ -16,6 +16,22 @@ export const AUDIT_ACTIONS = [
   "PAYMENT_COMPLETED",
   "APPLICATION_STATUS_CHANGED",
   "EMPLOYEE_HIRED",
+  "SERVICE_REQUEST_APPROVED",
+  "SERVICE_REQUEST_REJECTED",
+  "SERVICE_REQUEST_COMPLETED",
+  "CUSTOMER_DISCONNECTED",
+  "CUSTOMER_ADDRESS_CORRECTED",
+  "SERVICE_FEE_CHANGED",
+  "ZONE_CREATED",
+  "ZONE_UPDATED",
+  "FEEDER_CREATED",
+  "FEEDER_UPDATED",
+  "AREA_CREATED",
+  "AREA_UPDATED",
+  "JOB_POSTING_CREATED",
+  "JOB_POSTING_UPDATED",
+  "JOB_POSTING_DELETED",
+  "OUTAGE_REPORT_DISMISSED",
 ] as const
 export const AUDIT_ENTITY_TYPES = [
   "USER",
@@ -27,6 +43,11 @@ export const AUDIT_ENTITY_TYPES = [
   "EMPLOYEE",
   "PAYMENT",
   "APPLICATION",
+  "CUSTOMER",
+  "SERVICE_REQUEST",
+  "SERVICE_FEE",
+  "JOB_POSTING",
+  "OUTAGE_REPORT",
 ] as const
 
 type AuditEntry = {
@@ -45,3 +66,24 @@ change it records: both are saved or neither is
 */
 export const writeAuditLog = (tx: Prisma.TransactionClient, entry: AuditEntry) =>
   tx.auditLog.create({ data: entry })
+
+type JsonFields = Record<string, Prisma.InputJsonValue | null | undefined>
+
+/*
+An edit's before and after, holding only the fields it changes; a field left undefined wasn't
+sent. null when nothing changes, so saving the same values isn't logged
+*/
+export const auditChanges = (current: JsonFields, next: JsonFields) => {
+  const changed = Object.keys(next).filter(
+    (key) => next[key] !== undefined && next[key] !== current[key],
+  )
+
+  if (changed.length === 0) {
+    return null
+  }
+
+  return {
+    before: Object.fromEntries(changed.map((key) => [key, current[key] ?? null])),
+    after: Object.fromEntries(changed.map((key) => [key, next[key] ?? null])),
+  }
+}

@@ -21,7 +21,7 @@ const createFeeder = async (req: Request<{}, {}, CreateFeederPayload>, res: Resp
     success: true,
     statusCode: httpStatus.CREATED,
     message: "Feeder created successfully",
-    data: await feederService.createFeeder(req.body),
+    data: await feederService.createFeeder(requestUser(req).id, req.body),
   })
 }
 
@@ -30,7 +30,7 @@ const updateFeeder = async (req: Request<IdParams, {}, UpdateFeederPayload>, res
     success: true,
     statusCode: httpStatus.OK,
     message: "Feeder updated successfully",
-    data: await feederService.updateFeeder(req.params.id, req.body),
+    data: await feederService.updateFeeder(requestUser(req).id, req.params.id, req.body),
   })
 }
 

@@ -1,6 +1,6 @@
 import httpStatus from "http-status"
 
-import { writeAuditLog } from "../../lib/audit.js"
+import { auditChanges, writeAuditLog } from "../../lib/audit.js"
 import { bumpCache, cached } from "../../lib/cache.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
@@ -34,17 +34,29 @@ const getAllZones = () =>
     }),
   )
 
-const createZone = async (payload: CreateZonePayload) => {
+const createZone = async (adminId: string, payload: CreateZonePayload) => {
   await assertCodeFree(payload.code)
 
-  const zone = await prisma.zone.create({ data: payload, select: zoneSelect })
+  const zone = await prisma.$transaction(async (tx) => {
+    const created = await tx.zone.create({ data: payload, select: zoneSelect })
+
+    await writeAuditLog(tx, {
+      actorId: adminId,
+      action: "ZONE_CREATED",
+      entityType: "ZONE",
+      entityId: created.id,
+      after: { name: created.name, code: created.code },
+    })
+
+    return created
+  })
   await bumpCache("grid")
 
   return zone
 }
 
-const updateZone = async (id: string, { name, code }: UpdateZonePayload) => {
-  const zone = await prisma.zone.findFirst({ where: { id, deletedAt: null }, select: { id: true } })
+const updateZone = async (adminId: string, id: string, { name, code }: UpdateZonePayload) => {
+  const zone = await prisma.zone.findFirst({ where: { id, deletedAt: null }, select: zoneSelect })
 
   if (!zone) {
     throw zoneNotFound()
@@ -54,10 +66,25 @@ const updateZone = async (id: string, { name, code }: UpdateZonePayload) => {
     await assertCodeFree(code, id)
   }
 
-  const updated = await prisma.zone.update({
-    where: { id, deletedAt: null },
-    data: { ...(name && { name }), ...(code && { code }) },
-    select: zoneSelect,
+  const updated = await prisma.$transaction(async (tx) => {
+    const saved = await tx.zone.update({
+      where: { id, deletedAt: null },
+      data: { ...(name && { name }), ...(code && { code }) },
+      select: zoneSelect,
+    })
+    const changes = auditChanges(zone, { name, code })
+
+    if (changes) {
+      await writeAuditLog(tx, {
+        actorId: adminId,
+        action: "ZONE_UPDATED",
+        entityType: "ZONE",
+        entityId: id,
+        ...changes,
+      })
+    }
+
+    return saved
   })
   await bumpCache("grid", "schedules", "outages", "jobs")
 
