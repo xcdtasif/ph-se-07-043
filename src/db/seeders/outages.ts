@@ -96,10 +96,11 @@ const HISTORY: SeedOutage[] = [
 ]
 
 /*
-One outage per status. Technician 01 has an outage in progress and two restored (one a temporary
-trip that cleared before work started); Technician 02 has an assigned one. Dhanmondi's confirmed
-outage links Customer 04's pending report and waits for a technician. Mirpur 10, Block C and
-Pallabi, Section 6 stay free, so their pending reports can be confirmed
+One outage per status. A technician has one active job at a time, so Technician 01 has an assigned
+one (to start, then restore) and two restored (one a temporary trip that cleared before work
+started); Technician 02 has one in progress, and Technician 03 is free to assign. Each zone has a
+confirmed outage waiting for a technician; Dhanmondi's links Customer 04's pending report. Mirpur
+10, Block C and Pallabi, Section 6 stay free, so their pending reports can be confirmed
 */
 const OUTAGES: SeedOutage[] = [
   {
@@ -108,16 +109,21 @@ const OUTAGES: SeedOutage[] = [
     hoursAgo: 4,
   },
   {
+    note: "Pole-mounted fuse blown, waiting for a technician",
+    areaNames: ["Mirpur 10, Block A"],
+    hoursAgo: 0.5,
+  },
+  {
     note: "Feeder breaker tripped, a technician is on the way",
     areaNames: ["Pallabi, Section 7"],
     hoursAgo: 1,
-    technician: { email: "technician02@example.com", assignedAfter: 0.25 },
+    technician: { email: "technician01@example.com", assignedAfter: 0.25 },
   },
   {
     note: "Underground cable damaged by roadwork, repairs underway",
     areaNames: ["Mirpur 11, Block B", "Mirpur 12, Block D"],
     hoursAgo: 3,
-    technician: { email: "technician01@example.com", assignedAfter: 0.5 },
+    technician: { email: "technician02@example.com", assignedAfter: 0.5 },
     startedAfter: 1,
     cause: "CABLE_DAMAGE",
   },

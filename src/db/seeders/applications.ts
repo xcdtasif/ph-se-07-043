@@ -1,4 +1,4 @@
-import { randomUUID } from "node:crypto"
+import { randomBytes, randomUUID } from "node:crypto"
 
 import type { ApplicationStatus } from "../../generated/prisma/enums.js"
 import { prisma } from "../../lib/prisma.js"
@@ -21,8 +21,8 @@ type SeedApplication = {
 /*
 Customer 01, the demo applicant, has one application waiting for the fee (after a failed payment),
 one submitted, one shortlisted and one rejected; hiring would make them an employee, so Technician
-03 holds the hired one. Zone Manager 01 has Mirpur's Line Technician applications to review, and
-Admin 01 the Uttara Zone Manager ones
+03 holds the hired one. Admin 01 reviews them all: Mirpur's Line Technician posting has
+applications in most statuses, and Uttara's Zone Manager one a submitted one
 */
 const APPLICATIONS: SeedApplication[] = [
   {
@@ -125,29 +125,30 @@ const toPayments = (fee: number, appliedAt: Date, statuses: SeedApplication["pay
     }
   })
 
-// Safe to run again: an application whose user already applied for that posting is skipped
+// Safe to run again: an application whose email already applied for that posting is skipped
 export const seedApplications = async () => {
   const [users, postings, existing] = await Promise.all([
     prisma.user.findMany({
       where: { email: { in: APPLICATIONS.map((seed) => seed.email) } },
-      select: { id: true, email: true },
+      select: { id: true, email: true, name: true },
     }),
     prisma.jobPosting.findMany({
       where: { title: { in: APPLICATIONS.map((seed) => seed.postingTitle) }, deletedAt: null },
       select: { id: true, title: true, applicationFee: true, createdById: true },
     }),
-    prisma.application.findMany({ select: { jobPostingId: true, userId: true } }),
+    prisma.application.findMany({ select: { jobPostingId: true, email: true } }),
   ])
-  const userIds = new Map(users.map((user) => [user.email, user.id]))
+  const usersByEmail = new Map(users.map((user) => [user.email, user]))
   const postingsByTitle = new Map(postings.map((posting) => [posting.title, posting]))
-  const applied = new Set(existing.map((row) => `${row.jobPostingId}:${row.userId}`))
+  const applied = new Set(existing.map((row) => `${row.jobPostingId}:${row.email}`))
 
+  // Seeded applicants have accounts, so their applications show in their dashboards
   const missing = APPLICATIONS.flatMap((seed) => {
-    const userId = userIds.get(seed.email)
+    const user = usersByEmail.get(seed.email)
     const posting = postingsByTitle.get(seed.postingTitle)
 
-    return userId && posting && !applied.has(`${posting.id}:${userId}`)
-      ? [{ ...seed, userId, posting }]
+    return user && posting && !applied.has(`${posting.id}:${user.email}`)
+      ? [{ ...seed, user, posting }]
       : []
   })
 
@@ -158,15 +159,17 @@ export const seedApplications = async () => {
 
   const cv = await uploadSampleCv()
 
-  for (const { userId, posting, status, payments, appliedDaysAgo } of missing) {
+  for (const { user, posting, status, payments, appliedDaysAgo } of missing) {
     const appliedAt = new Date(Date.now() - appliedDaysAgo * DAY_MS)
 
     await prisma.$transaction(async (tx) => {
       const application = await tx.application.create({
         data: {
           jobPostingId: posting.id,
-          userId,
+          email: user.email,
+          name: user.name,
           phone: "01712345678",
+          statusToken: randomBytes(24).toString("base64url"),
           cvUrl: cv.url,
           cvPublicId: cv.publicId,
           status,
@@ -182,7 +185,7 @@ export const seedApplications = async () => {
       // The hire links the applicant's employee row, which the technician seed created
       if (status === "HIRED") {
         await tx.employee.updateMany({
-          where: { userId, endedAt: null, applicationId: null },
+          where: { userId: user.id, endedAt: null, applicationId: null },
           data: { applicationId: application.id },
         })
       }

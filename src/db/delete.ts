@@ -33,6 +33,12 @@ const deleteAll = async () => {
   const payments = await prisma.payment.deleteMany()
   logCount(payments.count, "payment", "payments", "deleted")
 
+  const serviceRequests = await prisma.serviceRequest.deleteMany()
+  logCount(serviceRequests.count, "service request", "service requests", "deleted")
+
+  const serviceFees = await prisma.serviceFee.deleteMany()
+  logCount(serviceFees.count, "service fee", "service fees", "deleted")
+
   const applications = await prisma.application.deleteMany()
   logCount(applications.count, "application", "applications", "deleted")
 

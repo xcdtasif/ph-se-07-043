@@ -13,15 +13,11 @@ type SeedReport = {
 }
 
 /*
-Pending reports for the Zone Managers to triage, and a dismissed one for Customer 01, who sees
-both statuses. The outages seeder links the Dhanmondi one
+Pending reports for the Zone Managers to triage, and a dismissed one for Customer 01, who has no
+pending report, so can make one (the outages seeder gives them a linked one). The outages seeder
+links the Dhanmondi one
 */
 const REPORTS: SeedReport[] = [
-  {
-    email: "customer01@example.com",
-    hoursAgo: 1,
-    description: "No power since the evening, the whole lane is dark",
-  },
   {
     email: "customer01@example.com",
     hoursAgo: 72,

@@ -1,6 +1,7 @@
 import type { Prisma } from "../../generated/prisma/client.js"
 import { prisma } from "../../lib/prisma.js"
 import { logCount } from "../utils/log-count.js"
+import { REVIEW_AFTER_HOURS } from "./service-requests.js"
 
 const HOUR_MS = 60 * 60 * 1000
 
@@ -130,7 +131,6 @@ const applicationLogs = async (): Promise<SeedLog[]> => {
     select: {
       id: true,
       status: true,
-      userId: true,
       reviewedById: true,
       payments: {
         where: { status: "COMPLETED" },
@@ -138,7 +138,7 @@ const applicationLogs = async (): Promise<SeedLog[]> => {
         orderBy: { paidAt: "desc" },
         take: 1,
       },
-      employee: { select: { id: true, role: true, zoneId: true } },
+      employee: { select: { id: true, userId: true, role: true, zoneId: true } },
     },
   })
 
@@ -173,12 +173,92 @@ const applicationLogs = async (): Promise<SeedLog[]> => {
         entityType: "EMPLOYEE",
         entityId: employee.id,
         after: {
-          userId: application.userId,
+          userId: employee.userId,
           role: employee.role,
           zoneId: employee.zoneId,
           applicationId: id,
         },
         createdAt: hoursAfter(paidAt, 6),
+      })
+    }
+
+    return logs
+  })
+}
+
+/*
+Reviews by the Zone Manager, a few hours after the request was sent, and the webhook completing a
+paid one. Cancelling isn't logged, as the service doesn't log it either
+*/
+const serviceRequestLogs = async (): Promise<SeedLog[]> => {
+  const requests = await prisma.serviceRequest.findMany({
+    where: {
+      status: { in: ["APPROVED", "REJECTED", "COMPLETED"] },
+      reviewedById: { not: null },
+      NOT: {
+        id: {
+          in: [
+            ...(await loggedIds("SERVICE_REQUEST", "SERVICE_REQUEST_APPROVED")),
+            ...(await loggedIds("SERVICE_REQUEST", "SERVICE_REQUEST_REJECTED")),
+          ],
+        },
+      },
+    },
+    select: {
+      id: true,
+      type: true,
+      status: true,
+      meterNumber: true,
+      fee: true,
+      rejectReason: true,
+      reviewedById: true,
+      createdAt: true,
+      payments: {
+        where: { status: "COMPLETED" },
+        select: { paidAt: true },
+        orderBy: { paidAt: "desc" },
+        take: 1,
+      },
+    },
+  })
+
+  return requests.flatMap((request) => {
+    const { id, reviewedById } = request
+    const reviewedAt = hoursAfter(request.createdAt, REVIEW_AFTER_HOURS)
+    const review = (after: Prisma.InputJsonValue): SeedLog => ({
+      actorId: reviewedById,
+      action:
+        request.status === "REJECTED" ? "SERVICE_REQUEST_REJECTED" : "SERVICE_REQUEST_APPROVED",
+      entityType: "SERVICE_REQUEST",
+      entityId: id,
+      before: { status: "PENDING" },
+      after,
+      createdAt: reviewedAt,
+    })
+
+    if (request.status === "REJECTED") {
+      return [review({ status: "REJECTED", rejectReason: request.rejectReason })]
+    }
+
+    // A disconnection completes on approval, with no fee
+    if (request.type === "DISCONNECTION") {
+      return [review({ status: request.status })]
+    }
+
+    const logs = [
+      review({ status: "APPROVED", meterNumber: request.meterNumber, fee: request.fee }),
+    ]
+    const paidAt = request.payments[0]?.paidAt
+
+    if (request.status === "COMPLETED" && paidAt) {
+      logs.push({
+        actorId: null,
+        action: "SERVICE_REQUEST_COMPLETED",
+        entityType: "SERVICE_REQUEST",
+        entityId: id,
+        before: { status: "APPROVED" },
+        after: { status: "COMPLETED" },
+        createdAt: paidAt,
       })
     }
 
@@ -235,6 +315,7 @@ export const seedAuditLogs = async () => {
     ...(await outageLogs()),
     ...(await paymentLogs()),
     ...(await applicationLogs()),
+    ...(await serviceRequestLogs()),
     ...(await banLogs()),
   ]
 

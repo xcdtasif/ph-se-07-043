@@ -20,8 +20,9 @@ type SeedPosting = {
 }
 
 /*
-Open, closed and past-deadline technician postings in Zone Manager 01's Mirpur, one in Dhanmondi,
-and an admin's Zone Manager posting for Uttara, which has no Zone Manager
+Open, closed and past-deadline technician postings in Mirpur, one in Dhanmondi, a Zone Manager
+posting for Uttara, which has no Zone Manager, and an Uttara technician posting nobody has applied
+to yet, so every demo account can apply
 */
 const POSTINGS: SeedPosting[] = [
   {
@@ -80,15 +81,23 @@ const POSTINGS: SeedPosting[] = [
     postedDaysAgo: 2,
     deadlineInDays: 30,
   },
+  {
+    title: "Line Technician, Uttara",
+    description:
+      "Keep Uttara's overhead lines running: patrols, fault finding and repairs on 11 kV and 0.4 kV lines. Shift work, including nights.",
+    zoneCode: "UTT",
+    role: "TECHNICIAN",
+    vacancies: 4,
+    applicationFee: 400,
+    postedDaysAgo: 1,
+    deadlineInDays: 25,
+  },
 ]
 
-// Technician postings come from the zone's Zone Manager, Zone Manager postings from an admin
-const findPoster = (role: SeedPosting["role"], zoneId: string) =>
+// Admins post every job; the first admin posts the seeded ones
+const findPoster = () =>
   prisma.employee.findFirst({
-    where:
-      role === "TECHNICIAN"
-        ? { role: "ZONE_MANAGER", zoneId, endedAt: null }
-        : { role: "ADMIN", endedAt: null },
+    where: { role: "ADMIN", endedAt: null },
     orderBy: { createdAt: "asc" },
     select: { userId: true },
   })
@@ -98,7 +107,7 @@ const seedPosting = async ({ zoneCode, postedDaysAgo, deadlineInDays, ...seed }:
     where: { code: zoneCode, deletedAt: null },
     select: { id: true },
   })
-  const poster = zone && (await findPoster(seed.role, zone.id))
+  const poster = zone && (await findPoster())
 
   if (!zone || !poster) return false
 

@@ -4,13 +4,15 @@ import { authUtils } from "../../modules/auth/auth.utils.js"
 import { logCount } from "./log-count.js"
 
 // Every seed user except Admin 01 logs in with this; the frontend's demo buttons send it too
-export const SEED_PASSWORD = "1a2s3d4f"
+const SEED_PASSWORD = "1a2s3d4f"
 
-export type SeedUser = {
+type SeedUser = {
   name: string
   email: string
   isBanned?: boolean
-  customer?: { areaName: string; meterNumber?: string }
+  phone?: string
+  // Their connection: the meter at an address in this area
+  customer?: { areaName: string; address: string; meterNumber: string }
   employee?: { role: EmployeeRole; zoneCode: string }
 }
 
@@ -44,7 +46,9 @@ export const seedUsers = async (users: SeedUser[], singular: string, plural: str
       if (!areaId) {
         throw new Error(`Area ${customer.areaName} not found; seed the grid first`)
       }
-      customerRow = { create: { areaId, meterNumber: customer.meterNumber ?? null } }
+      customerRow = {
+        create: { areaId, address: customer.address, meterNumber: customer.meterNumber },
+      }
     }
 
     let employees
@@ -60,7 +64,7 @@ export const seedUsers = async (users: SeedUser[], singular: string, plural: str
       data: {
         ...user,
         password,
-        ...(customerRow && { customer: customerRow }),
+        ...(customerRow && { customers: customerRow }),
         ...(employees && { employees }),
       },
     })
