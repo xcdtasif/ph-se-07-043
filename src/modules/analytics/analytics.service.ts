@@ -4,6 +4,7 @@ import { Prisma } from "../../generated/prisma/client.js"
 import { OutageCause, OutageReportStatus, OutageStatus } from "../../generated/prisma/enums.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
+import { countBy } from "../../utils/count-by.js"
 import { dhakaDayRange } from "../../utils/dhaka-time.js"
 import { managedZoneId } from "../../utils/managed-zone.js"
 import type { AuthUser } from "../auth/auth.user.js"
@@ -16,22 +17,6 @@ Raw SQL below does the time math Prisma can't aggregate. Timestamps are stored a
 zone, so "now" is taken in UTC too, and a Dhaka day is the UTC time plus 6 hours (no DST)
 */
 const NOW = Prisma.sql`(now() AT TIME ZONE 'UTC')`
-
-// Every key of an enum, counted, so a chart gets a zero instead of a missing bar
-const countBy = <K extends string>(
-  keys: readonly K[],
-  rows: { key: K | null; count: number }[],
-): Record<K, number> => {
-  const counts = Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>
-
-  for (const { key, count } of rows) {
-    if (key !== null) {
-      counts[key] = count
-    }
-  }
-
-  return counts
-}
 
 // The zone to report on: a Zone Manager's own, or the admin's pick (null for the whole company)
 const resolveZone = async (user: AuthUser, zoneId: string | undefined) => {

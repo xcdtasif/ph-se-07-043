@@ -1,7 +1,13 @@
 import { escapeHtml } from "../../utils/escape-html.js"
 
 // A one-time code email: both signup and password reset send one
-const codeEmail = (heading: string, lead: string, otp: string, minutes: number, ignore: string) => `
+export const codeEmail = (
+  heading: string,
+  lead: string,
+  otp: string,
+  minutes: number,
+  ignore: string,
+) => `
 <div style="font-family: Arial, sans-serif; max-width: 480px; margin: auto; color: #1f2937">
   <h2 style="margin-bottom: 4px">${heading}</h2>
   <p>${lead}</p>
