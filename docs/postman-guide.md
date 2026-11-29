@@ -53,12 +53,12 @@ only a token from the frontend's widget passes.
 
 `pnpm db:seed` creates these. All but the admin use the password `1a2s3d4f`.
 
-| Account                     | Role                                                                                              |
-| --------------------------- | ------------------------------------------------------------------------------------------------- |
-| `customer01@example.com`    | Customer in Mirpur 10, Block C (`customer05` is banned, `customer08` has no customer profile yet) |
-| `technician01@example.com`  | Technician, Mirpur zone, with an outage in progress (`technician03` is free)                      |
-| `zonemanager01@example.com` | Zone Manager, Mirpur zone (`zonemanager02` runs Dhanmondi)                                        |
-| `ADMIN_EMAIL`               | Admin, password in `ADMIN_PASSWORD`                                                               |
+| Account                     | Role                                                                                                                                                           |
+| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `customer01@example.com`    | Customer in Mirpur 10, Block C, with an approved meter change to pay (`customer05` is banned, `customer08` has no connection yet)                              |
+| `technician01@example.com`  | Technician, Mirpur zone, with an assigned outage to start (`technician03` is free); also a customer in Dhanmondi                                               |
+| `zonemanager01@example.com` | Zone Manager, Mirpur zone, with pending reports, requests of each type and an unassigned outage (`zonemanager02` runs Dhanmondi); also a customer in Dhanmondi |
+| `ADMIN_EMAIL`               | Admin, password in `ADMIN_PASSWORD`                                                                                                                            |
 
 Edit the email and password in the **Log In User** body to switch accounts.
 
