@@ -1,6 +1,7 @@
 import httpStatus from "http-status"
 
 import { Prisma } from "../../generated/prisma/client.js"
+import { writeAuditLog } from "../../lib/audit.js"
 import { bumpCache } from "../../lib/cache.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
@@ -39,7 +40,7 @@ const zoneReportSelect = {
 // authorize("CUSTOMER") runs first, so the profile is there
 const customerProfile = (user: AuthUser) => {
   if (!user.customer) {
-    throw new AppError(httpStatus.FORBIDDEN, "Create your customer profile first")
+    throw new AppError(httpStatus.FORBIDDEN, "Request a connection first")
   }
 
   return user.customer
@@ -83,7 +84,7 @@ const createReport = async (user: AuthUser, { description }: CreateReportPayload
         data: {
           customerId,
           areaId,
-          description: description ?? null,
+          description,
           ...(active && { status: "LINKED", outageId: active.outageId }),
         },
         select: reportSelect,
@@ -165,9 +166,24 @@ const dismissReport = async (user: AuthUser, id: string, { reason }: DismissRepo
   }
 
   // Conditional, so a report linked to an outage or dismissed meanwhile is left alone
-  const { count } = await prisma.outageReport.updateMany({
-    where: { id, status: "PENDING" },
-    data: { status: "DISMISSED", dismissReason: reason, dismissedById: user.id },
+  const count = await prisma.$transaction(async (tx) => {
+    const { count } = await tx.outageReport.updateMany({
+      where: { id, status: "PENDING" },
+      data: { status: "DISMISSED", dismissReason: reason, dismissedById: user.id },
+    })
+
+    if (count > 0) {
+      await writeAuditLog(tx, {
+        actorId: user.id,
+        action: "OUTAGE_REPORT_DISMISSED",
+        entityType: "OUTAGE_REPORT",
+        entityId: id,
+        before: { status: "PENDING" },
+        after: { status: "DISMISSED", dismissReason: reason },
+      })
+    }
+
+    return count
   })
 
   if (count === 0) {

@@ -71,30 +71,35 @@ enum ApplicationStatus {
 }
 
 /**
- * One Stripe Checkout session for an application's fee. Only the signed webhook changes its
- * status: COMPLETED submits the application, FAILED (the session expired) lets the user pay again
+ * One Stripe Checkout session for an application's or a service request's fee: exactly one of the
+ * two ids is set (a check constraint in the migration). Only the signed webhook changes its status:
+ * COMPLETED submits the application or applies the request, FAILED (the session expired) lets the
+ * user pay again
  */
 model Payment {
-  id              String        @id @default(uuid())
-  applicationId   String        @map("application_id")
-  // Whole taka, the posting's fee when the checkout opened
-  amount          Int
+  id               String        @id @default(uuid())
+  applicationId    String?       @map("application_id")
+  serviceRequestId String?       @map("service_request_id")
+  // Whole taka, the posting's or the request's fee when the checkout opened
+  amount           Int
   // Lowercase ISO code, as Stripe takes it
-  currency        String        @default("bdt")
-  status          PaymentStatus @default(PENDING)
-  stripeSessionId String        @map("stripe_session_id")
-  paymentIntentId String?       @map("payment_intent_id")
-  paidAt          DateTime?     @map("paid_at")
+  currency         String        @default("bdt")
+  status           PaymentStatus @default(PENDING)
+  stripeSessionId  String        @map("stripe_session_id")
+  paymentIntentId  String?       @map("payment_intent_id")
+  paidAt           DateTime?     @map("paid_at")
   // Set with COMPLETED, e.g. GL-20261127-3F2A9C1D
-  invoiceNumber   String?       @map("invoice_number")
-  createdAt       DateTime      @default(now()) @map("created_at")
-  updatedAt       DateTime      @updatedAt @map("updated_at")
+  invoiceNumber    String?       @map("invoice_number")
+  createdAt        DateTime      @default(now()) @map("created_at")
+  updatedAt        DateTime      @updatedAt @map("updated_at")
 
-  application Application @relation(fields: [applicationId], references: [id])
+  application    Application?    @relation(fields: [applicationId], references: [id])
+  serviceRequest ServiceRequest? @relation(fields: [serviceRequestId], references: [id])
 
   @@unique([stripeSessionId])
   @@unique([invoiceNumber])
   @@index([applicationId, status])
+  @@index([serviceRequestId, status])
   @@map("payments")
 }
 

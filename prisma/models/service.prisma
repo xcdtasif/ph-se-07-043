@@ -1,0 +1,74 @@
+/**
+ * A user's request about their electricity connection. The request's area decides the zone whose
+ * manager handles it: the new area for CONNECTION and MOVE, the customer's for the others. The
+ * Zone Manager approves it with the meter number (APPROVED, the fee copied from ServiceFee) or
+ * rejects it; the paid fee's webhook applies it (COMPLETED). DISCONNECTION has no fee and
+ * completes on approval. The user can cancel while PENDING or APPROVED
+ */
+model ServiceRequest {
+  id           String               @id @default(uuid())
+  userId       String               @map("user_id")
+  // The connection it changes; null for CONNECTION, which creates one
+  customerId   String?              @map("customer_id")
+  type         ServiceRequestType
+  status       ServiceRequestStatus @default(PENDING)
+  areaId       String               @map("area_id")
+  // CONNECTION and MOVE: where the meter goes
+  address      String?
+  // METER_CHANGE and DISCONNECTION: why, in the customer's words
+  reason       String?
+  // Set on approval of CONNECTION, MOVE and METER_CHANGE; held until the request ends
+  meterNumber  String?              @map("meter_number")
+  // Whole taka, copied from ServiceFee on approval
+  fee          Int?
+  rejectReason String?              @map("reject_reason")
+  reviewedById String?              @map("reviewed_by_id")
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  user       User      @relation("ServiceRequestRequester", fields: [userId], references: [id])
+  customer   Customer? @relation(fields: [customerId], references: [id])
+  area       Area      @relation(fields: [areaId], references: [id])
+  reviewedBy User?     @relation("ServiceRequestReviewer", fields: [reviewedById], references: [id])
+  payments   Payment[]
+
+  @@unique([userId], map: "service_requests_user_id_open_key", where: raw("status = 'PENDING' OR status = 'APPROVED'"))
+  @@unique([meterNumber], map: "service_requests_meter_number_approved_key", where: raw("status = 'APPROVED'"))
+  @@index([areaId, status])
+  @@index([userId])
+  @@map("service_requests")
+}
+
+enum ServiceRequestType {
+  CONNECTION
+  MOVE
+  METER_CHANGE
+  DISCONNECTION
+}
+
+enum ServiceRequestStatus {
+  PENDING
+  APPROVED
+  COMPLETED
+  REJECTED
+  CANCELLED
+}
+
+/**
+ * The fee for a CONNECTION, MOVE or METER_CHANGE request, set by admins; DISCONNECTION is free.
+ * A change applies to requests approved after it
+ */
+model ServiceFee {
+  id          String             @id @default(uuid())
+  type        ServiceRequestType
+  // Whole taka
+  amount      Int
+  updatedById String?            @map("updated_by_id")
+  createdAt   DateTime           @default(now()) @map("created_at")
+  updatedAt   DateTime           @updatedAt @map("updated_at")
+
+  updatedBy User? @relation(fields: [updatedById], references: [id])
+
+  @@unique([type])
+  @@map("service_fees")
+}

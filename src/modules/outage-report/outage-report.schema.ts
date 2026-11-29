@@ -1,17 +1,21 @@
 import z from "zod"
 
 import { OutageReportStatus } from "../../generated/prisma/enums.js"
+import { pagingShape } from "../../utils/paging-schema.js"
 
 // The area comes from the customer's profile, so the body only describes what happened
 export const createReportSchema = z.strictObject({
-  description: z.string().trim().min(1).max(500).optional(),
+  description: z
+    .string({ error: "Describe what happened" })
+    .trim()
+    .min(1, { error: "Describe what happened" })
+    .max(500),
 })
 
 export type CreateReportPayload = z.output<typeof createReportSchema>
 
 const pageSchema = {
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  ...pagingShape(),
   status: z.enum(OutageReportStatus).optional(),
 }
 

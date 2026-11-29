@@ -3,7 +3,12 @@ import { authUserSelect, publicUser, toAuthUser } from "../auth/auth.user.js"
 import type { UpdateMePayload } from "./user.schema.js"
 
 const updateMe = async (id: string, payload: UpdateMePayload) => {
-  const user = await prisma.user.update({ where: { id }, data: payload, select: authUserSelect })
+  const { name, phone } = payload
+  const user = await prisma.user.update({
+    where: { id },
+    data: { ...(name !== undefined && { name }), ...(phone !== undefined && { phone }) },
+    select: authUserSelect,
+  })
 
   return publicUser(toAuthUser(user))
 }

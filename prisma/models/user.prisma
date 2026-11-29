@@ -2,6 +2,8 @@ model User {
   id           String   @id @default(uuid())
   name         String
   email        String
+  // A Bangladeshi mobile number, 01XXXXXXXXX; asked for by a connection request
+  phone        String?
   password     String?
   googleId     String?  @map("google_id")
   isBanned     Boolean  @default(false) @map("is_banned")
@@ -9,37 +11,48 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  customer             Customer?
-  employees            Employee[]
-  auditLogs            AuditLog[]
-  createdSlots         LoadSheddingSlot[]
-  dismissedReports     OutageReport[]
-  confirmedOutages     Outage[]
-  jobPostings          JobPosting[]
-  applications         Application[]      @relation("ApplicationApplicant")
-  reviewedApplications Application[]      @relation("ApplicationReviewer")
+  customers               Customer[]
+  employees               Employee[]
+  auditLogs               AuditLog[]
+  createdSlots            LoadSheddingSlot[]
+  dismissedReports        OutageReport[]
+  confirmedOutages        Outage[]
+  jobPostings             JobPosting[]
+  reviewedApplications    Application[]      @relation("ApplicationReviewer")
+  serviceRequests         ServiceRequest[]   @relation("ServiceRequestRequester")
+  reviewedServiceRequests ServiceRequest[]   @relation("ServiceRequestReviewer")
+  updatedServiceFees      ServiceFee[]
 
   @@unique([email])
   @@unique([googleId])
   @@map("users")
 }
 
-// A user's electricity connection. Optional: employees and new Google users have none until they
-// create one, and customer actions need it
+/**
+ * A user's electricity connection: the meter installed at an address in an area. Only a completed
+ * CONNECTION request creates one; MOVE and METER_CHANGE requests change it. Ending it sets endedAt
+ * and keeps the row as history, and frees the meter; reconnecting creates a new row
+ */
 model Customer {
-  id          String   @id @default(uuid())
-  userId      String   @map("user_id")
-  areaId      String   @map("area_id")
-  meterNumber String?  @map("meter_number")
-  createdAt   DateTime @default(now()) @map("created_at")
-  updatedAt   DateTime @updatedAt @map("updated_at")
+  id          String    @id @default(uuid())
+  userId      String    @map("user_id")
+  areaId      String    @map("area_id")
+  address     String
+  // The meter's hardware serial, 12 digits; reused once no active customer holds it
+  meterNumber String    @map("meter_number")
+  endedAt     DateTime? @map("ended_at")
+  endReason   String?   @map("end_reason")
+  createdAt   DateTime  @default(now()) @map("created_at")
+  updatedAt   DateTime  @updatedAt @map("updated_at")
 
-  user          User           @relation(fields: [userId], references: [id])
-  area          Area           @relation(fields: [areaId], references: [id])
-  outageReports OutageReport[]
+  user            User             @relation(fields: [userId], references: [id])
+  area            Area             @relation(fields: [areaId], references: [id])
+  outageReports   OutageReport[]
+  serviceRequests ServiceRequest[]
 
-  @@unique([userId])
-  @@unique([meterNumber])
+  @@unique([userId], map: "customers_user_id_active_key", where: raw("ended_at IS NULL"))
+  @@unique([meterNumber], map: "customers_meter_number_active_key", where: raw("ended_at IS NULL"))
+  @@index([userId])
   @@index([areaId])
   @@map("customers")
 }

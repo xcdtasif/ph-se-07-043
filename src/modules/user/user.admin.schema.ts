@@ -1,13 +1,13 @@
 import z from "zod"
 
 import { EmployeeRole } from "../../generated/prisma/enums.js"
+import { pagingShape } from "../../utils/paging-schema.js"
 
-// CUSTOMER means has a customer profile; the others mean that active employee role
-export const USER_ROLE_FILTERS = ["CUSTOMER", ...Object.values(EmployeeRole)] as const
+// CUSTOMER means has an active customer profile; the others mean that active employee role
+const USER_ROLE_FILTERS = ["CUSTOMER", ...Object.values(EmployeeRole)] as const
 
 export const userListQuerySchema = z.strictObject({
-  page: z.coerce.number().int().min(1).default(1),
-  limit: z.coerce.number().int().min(1).max(50).default(10),
+  ...pagingShape(),
   search: z.string().trim().min(1).max(100).optional(),
   role: z.enum(USER_ROLE_FILTERS).optional(),
   isBanned: z

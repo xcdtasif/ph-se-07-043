@@ -8,7 +8,7 @@ type Role = EmployeeRole | "CUSTOMER"
 
 /*
 Use after authenticate. Passes when the user's active employee role is one of roles, or when
-"CUSTOMER" is one of them and the user has a customer profile
+"CUSTOMER" is one of them and the user has an active customer profile
 */
 export const authorize =
   (...roles: Role[]): RequestHandler =>
@@ -27,9 +27,7 @@ export const authorize =
 
       throw new AppError(
         httpStatus.FORBIDDEN,
-        customerOnly
-          ? "Create your customer profile first"
-          : "You don't have permission to do this",
+        customerOnly ? "Request a connection first" : "You don't have permission to do this",
       )
     }
 

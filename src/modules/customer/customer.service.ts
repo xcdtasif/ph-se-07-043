@@ -1,78 +1,171 @@
 import httpStatus from "http-status"
 
 import type { Prisma } from "../../generated/prisma/client.js"
+import { writeAuditLog } from "../../lib/audit.js"
 import { prisma } from "../../lib/prisma.js"
 import { AppError } from "../../utils/app-error.js"
-import { lockLiveRow } from "../../utils/lock-live-row.js"
-import { customerSelect } from "../auth/auth.user.js"
-import type { CreateCustomerPayload, UpdateCustomerPayload } from "./customer.schema.js"
+import { lockActiveCustomer } from "../../utils/lock-customer.js"
+import { managedZoneId } from "../../utils/managed-zone.js"
+import { zoneScope } from "../../utils/zone-scope.js"
+import type { AuthUser } from "../auth/auth.user.js"
+import { expireOpenCheckouts } from "../payment/payment.service.js"
+import type {
+  CorrectAddressPayload,
+  CustomerListQuery,
+  DisconnectCustomerPayload,
+} from "./customer.schema.js"
 
-// Holds the area until the profile is saved, so the area can't be deleted meanwhile
-const lockArea = async (tx: Prisma.TransactionClient, areaId: string) => {
-  if (!(await lockLiveRow(tx, "areas", areaId, "SHARE"))) {
-    throw new AppError(httpStatus.NOT_FOUND, "Area not found", [
-      { path: "areaId", message: "Area not found" },
-    ])
+const customerSelect = {
+  id: true,
+  address: true,
+  meterNumber: true,
+  createdAt: true,
+  updatedAt: true,
+  area: {
+    select: {
+      id: true,
+      name: true,
+      feeder: {
+        select: { id: true, name: true, code: true, zone: { select: { id: true, name: true } } },
+      },
+    },
+  },
+  user: { select: { id: true, name: true, email: true, phone: true } },
+} as const
+
+// Active customers, by name
+const getCustomers = async (user: AuthUser, query: CustomerListQuery) => {
+  const { page, limit, search, areaId } = query
+  const zoneId = zoneScope(user, query.zoneId)
+
+  const where: Prisma.CustomerWhereInput = {
+    endedAt: null,
+    ...(zoneId && { area: { feeder: { zoneId } } }),
+    ...(areaId && { areaId }),
+    ...(search && {
+      OR: [
+        { meterNumber: { contains: search } },
+        { user: { name: { contains: search, mode: "insensitive" } } },
+        { user: { email: { contains: search, mode: "insensitive" } } },
+        { user: { phone: { contains: search } } },
+      ],
+    }),
   }
-}
 
-// The unique index still guards a race; this gives the usual case a clear message
-const assertMeterFree = async (meterNumber: string, userId: string) => {
-  const owner = await prisma.customer.findUnique({
-    where: { meterNumber },
-    select: { userId: true },
-  })
-
-  if (owner && owner.userId !== userId) {
-    throw new AppError(httpStatus.CONFLICT, "This meter number is already registered", [
-      { path: "meterNumber", message: "Already registered" },
-    ])
-  }
-}
-
-const createMe = async (userId: string, { areaId, meterNumber }: CreateCustomerPayload) => {
-  const existing = await prisma.customer.findUnique({ where: { userId }, select: { id: true } })
-
-  if (existing) {
-    throw new AppError(httpStatus.CONFLICT, "You already have a customer profile")
-  }
-
-  if (meterNumber) {
-    await assertMeterFree(meterNumber, userId)
-  }
-
-  return prisma.$transaction(async (tx) => {
-    await lockArea(tx, areaId)
-
-    return tx.customer.create({
-      data: { userId, areaId, meterNumber: meterNumber ?? null },
+  const [customers, total] = await Promise.all([
+    prisma.customer.findMany({
+      where,
       select: customerSelect,
-    })
-  })
+      orderBy: [{ user: { name: "asc" } }, { id: "asc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.customer.count({ where }),
+  ])
+
+  return { customers, meta: { page, limit, total } }
 }
 
-const updateMe = async (userId: string, { areaId, meterNumber }: UpdateCustomerPayload) => {
-  const existing = await prisma.customer.findUnique({ where: { userId }, select: { id: true } })
+/*
+Locks an active customer in the Zone Manager's zone FOR UPDATE and returns what changes need.
+Approving a move or meter change takes the same lock, so neither runs halfway through these
+*/
+const lockManagedCustomer = async (tx: Prisma.TransactionClient, user: AuthUser, id: string) => {
+  const customer = (await lockActiveCustomer(tx, id, "UPDATE"))
+    ? await tx.customer.findUnique({
+        where: { id },
+        select: {
+          userId: true,
+          address: true,
+          area: { select: { feeder: { select: { zoneId: true } } } },
+        },
+      })
+    : null
 
-  if (!existing) {
-    throw new AppError(httpStatus.NOT_FOUND, "Create your customer profile first")
+  if (!customer) {
+    throw new AppError(httpStatus.NOT_FOUND, "Customer not found, or already disconnected")
   }
 
-  if (meterNumber) {
-    await assertMeterFree(meterNumber, userId)
+  if (customer.area.feeder.zoneId !== managedZoneId(user)) {
+    throw new AppError(httpStatus.FORBIDDEN, "This customer isn't in your zone")
   }
 
-  return prisma.$transaction(async (tx) => {
-    if (areaId) {
-      await lockArea(tx, areaId)
+  return customer
+}
+
+// Fixes the address within the same area: no meter change, no fee
+const correctAddress = async (user: AuthUser, id: string, { address }: CorrectAddressPayload) =>
+  prisma.$transaction(async (tx) => {
+    const customer = await lockManagedCustomer(tx, user, id)
+
+    if (customer.address === address) {
+      throw new AppError(httpStatus.BAD_REQUEST, "That's the address already on record", [
+        { path: "address", message: "Enter the corrected address" },
+      ])
     }
 
-    return tx.customer.update({
-      where: { userId },
-      data: { ...(areaId && { areaId }), ...(meterNumber !== undefined && { meterNumber }) },
+    const updated = await tx.customer.update({
+      where: { id },
+      data: { address },
       select: customerSelect,
     })
+
+    await writeAuditLog(tx, {
+      actorId: user.id,
+      action: "CUSTOMER_ADDRESS_CORRECTED",
+      entityType: "CUSTOMER",
+      entityId: id,
+      before: { address: customer.address },
+      after: { address },
+    })
+
+    return updated
   })
+
+/*
+Ends a connection, frees its meter and cancels the customer's open request. A checkout still open
+for that request is expired afterwards
+*/
+const disconnectCustomer = async (
+  user: AuthUser,
+  id: string,
+  { reason }: DisconnectCustomerPayload,
+) => {
+  const { customer, cancelledIds } = await prisma.$transaction(async (tx) => {
+    const { userId } = await lockManagedCustomer(tx, user, id)
+    const endedAt = new Date()
+
+    const open = await tx.serviceRequest.findMany({
+      where: { userId, status: { in: ["PENDING", "APPROVED"] } },
+      select: { id: true },
+    })
+
+    await tx.serviceRequest.updateMany({
+      where: { id: { in: open.map((request) => request.id) } },
+      data: { status: "CANCELLED" },
+    })
+
+    const ended = await tx.customer.update({
+      where: { id },
+      data: { endedAt, endReason: reason },
+      select: { ...customerSelect, endedAt: true, endReason: true },
+    })
+
+    await writeAuditLog(tx, {
+      actorId: user.id,
+      action: "CUSTOMER_DISCONNECTED",
+      entityType: "CUSTOMER",
+      entityId: id,
+      before: { endedAt: null },
+      after: { endedAt: endedAt.toISOString(), endReason: reason },
+    })
+
+    return { customer: ended, cancelledIds: open.map((request) => request.id) }
+  })
+
+  await Promise.all(cancelledIds.map((requestId) => expireOpenCheckouts(requestId)))
+
+  return customer
 }
 
-export const customerService = { createMe, updateMe }
+export const customerService = { getCustomers, correctAddress, disconnectCustomer }

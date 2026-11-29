@@ -12,9 +12,10 @@ const adminUserSelect = {
   id: true,
   name: true,
   email: true,
+  phone: true,
   isBanned: true,
   createdAt: true,
-  customer: { select: customerSelect },
+  customers: { where: { endedAt: null }, select: customerSelect },
   employees: {
     where: { endedAt: null },
     select: { id: true, role: true, zoneId: true },
@@ -23,8 +24,9 @@ const adminUserSelect = {
 
 type AdminUserRow = Prisma.UserGetPayload<{ select: typeof adminUserSelect }>
 
-const toAdminUser = ({ employees, ...user }: AdminUserRow) => ({
+const toAdminUser = ({ customers, employees, ...user }: AdminUserRow) => ({
   ...user,
+  customer: customers[0] ?? null,
   employee: employees[0] ?? null,
 })
 
@@ -32,7 +34,7 @@ const getAllUsers = async (query: UserListQuery) => {
   const { page, limit, search, role, isBanned, sortBy, sortOrder } = query
 
   const where: Prisma.UserWhereInput = {
-    ...(role === "CUSTOMER" && { customer: { isNot: null } }),
+    ...(role === "CUSTOMER" && { customers: { some: { endedAt: null } } }),
     ...(role && role !== "CUSTOMER" && { employees: { some: { role, endedAt: null } } }),
     ...(isBanned !== undefined && { isBanned }),
     ...(search && {

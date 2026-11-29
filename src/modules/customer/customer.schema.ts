@@ -1,25 +1,28 @@
 import z from "zod"
 
-const meterNumberSchema = z
-  .string()
-  .trim()
-  .regex(/^\d{12}$/, { error: "Meter number must be 12 digits" })
+import { pagingShape } from "../../utils/paging-schema.js"
+import { addressSchema } from "../service-request/service-request.schema.js"
 
-export const createCustomerSchema = z.strictObject({
-  areaId: z.uuid(),
-  meterNumber: meterNumberSchema.optional(),
+// A Zone Manager always gets their own zone; zoneId narrows an admin's list
+export const customerListQuerySchema = z.strictObject({
+  ...pagingShape(),
+  // The customer's name, email, phone or meter number
+  search: z.string().trim().min(1).max(100).optional(),
+  zoneId: z.uuid().optional(),
+  areaId: z.uuid().optional(),
 })
 
-export type CreateCustomerPayload = z.output<typeof createCustomerSchema>
+export type CustomerListQuery = z.output<typeof customerListQuerySchema>
 
-// null clears the meter number
-export const updateCustomerSchema = z
-  .strictObject({
-    areaId: z.uuid().optional(),
-    meterNumber: meterNumberSchema.nullable().optional(),
-  })
-  .refine((payload) => Object.keys(payload).length > 0, {
-    error: "Send areaId, meterNumber or both",
-  })
+// Fixing a typo; a new address in another place is a move request
+export const correctAddressSchema = z.strictObject({
+  address: addressSchema,
+})
 
-export type UpdateCustomerPayload = z.output<typeof updateCustomerSchema>
+export type CorrectAddressPayload = z.output<typeof correctAddressSchema>
+
+export const disconnectCustomerSchema = z.strictObject({
+  reason: z.string().trim().min(3).max(500),
+})
+
+export type DisconnectCustomerPayload = z.output<typeof disconnectCustomerSchema>

@@ -6,23 +6,10 @@ import {
   PaymentStatus,
 } from "../../generated/prisma/enums.js"
 import { prisma } from "../../lib/prisma.js"
+import { countBy } from "../../utils/count-by.js"
 import { dhakaDate, dhakaDaysFilter } from "../../utils/dhaka-time.js"
 import { openWhere } from "../job-posting/job-posting.service.js"
 import type { AuditLogQuery } from "./admin.schema.js"
-
-// Every key of an enum, counted, so a chart gets a zero instead of a missing bar
-const countBy = <K extends string>(
-  keys: readonly K[],
-  rows: { key: K; count: number }[],
-): Record<K, number> => {
-  const counts = Object.fromEntries(keys.map((key) => [key, 0])) as Record<K, number>
-
-  for (const { key, count } of rows) {
-    counts[key] = count
-  }
-
-  return counts
-}
 
 const activeEmployees = (role: "ADMIN" | "ZONE_MANAGER" | "TECHNICIAN") =>
   prisma.employee.count({ where: { role, endedAt: null } })
@@ -52,7 +39,7 @@ const getStats = async () => {
   ] = await Promise.all([
     prisma.user.count(),
     prisma.user.count({ where: { isBanned: true } }),
-    prisma.customer.count(),
+    prisma.customer.count({ where: { endedAt: null } }),
     activeEmployees("TECHNICIAN"),
     activeEmployees("ZONE_MANAGER"),
     activeEmployees("ADMIN"),

@@ -25,6 +25,8 @@ import {
   stripeWebhookRouter,
 } from "./modules/payment/payment.routes.js"
 import { scheduleRouter } from "./modules/schedule/schedule.routes.js"
+import { serviceFeeRouter } from "./modules/service-fee/service-fee.routes.js"
+import { serviceRequestRouter } from "./modules/service-request/service-request.routes.js"
 import { adminUserRouter } from "./modules/user/user.admin.routes.js"
 import { userRouter } from "./modules/user/user.routes.js"
 import { zoneRouter } from "./modules/zone/zone.routes.js"
@@ -56,6 +58,8 @@ app.use("/api/v1/users", userRouter)
 
 // Customer
 app.use("/api/v1/customers", customerRouter)
+app.use("/api/v1/service-requests", serviceRequestRouter)
+app.use("/api/v1/service-fees", serviceFeeRouter)
 
 // Grid
 app.use("/api/v1/zones", zoneRouter)
