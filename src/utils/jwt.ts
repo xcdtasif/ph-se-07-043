@@ -3,6 +3,7 @@ import jwt from "jsonwebtoken"
 import type { StringValue } from "ms"
 import z from "zod"
 
+import { EmployeeRole } from "../generated/prisma/enums.js"
 import { AppError } from "./app-error.js"
 
 const ALGORITHM = "HS256"
@@ -14,6 +15,12 @@ tokenVersion, which makes every token issued before that stop working
 const tokenPayloadSchema = z.object({
   userId: z.string(),
   tokenVersion: z.number().int(),
+  /*
+  Access tokens only: the employee role at sign-in, null for anyone else, so the frontend can send
+  a user away from another role's pages without asking. Nothing here trusts it: authenticate reads
+  the user, role included, from the database on every request
+  */
+  role: z.enum(EmployeeRole).nullable().optional(),
 })
 
 type TokenPayload = z.output<typeof tokenPayloadSchema>

@@ -28,6 +28,11 @@ Authorization: Bearer <accessToken>
 Their lifetimes come from `JWT_ACCESS_TOKEN_EXPIRES_IN` and `JWT_REFRESH_TOKEN_EXPIRES_IN`. When the
 access token expires, trade the refresh token for a new pair with [Refresh Tokens](#refresh-tokens).
 
+Both tokens carry `userId` and `tokenVersion`. The access token also carries `role`, the user's
+employee role at sign-in (`TECHNICIAN`, `ZONE_MANAGER` or `ADMIN`) or `null`, so a client can route
+the user to their own pages without a request. The API never trusts it: every request reads the
+user, role included, from the database.
+
 Log Out User, Reset Password and Change Password end **every** session of the user, on every
 device. Tokens issued before them are then rejected:
 
@@ -42,7 +47,7 @@ device. Tokens issued before them are then rejected:
 
 ## Bot Check
 
-Register User, Log In User and Forgot Password need a Cloudflare Turnstile token in the body as `turnstileToken`.
+Register User, Log In User, Forgot Password and [Send Application Code](application.md#send-application-code) need a Cloudflare Turnstile token in the body as `turnstileToken`.
 The frontend gets it from the Turnstile widget. Each token works once and expires after 5 minutes.
 
 The deployed API uses Cloudflare's test secret, which accepts only the dummy token, so from Postman
@@ -80,8 +85,10 @@ Over the limit returns `429 Too many requests, try again in N seconds` with a `R
 
 Returned by every auth endpoint that responds with a user. The password is never included.
 
-- `customer` is the user's electricity connection, or `null` until they create one with
-  [Create My Customer Profile](customer.md#create-my-customer-profile). `meterNumber` may be `null`.
+- `phone` is a mobile number like `01711000001`, or `null` until the user adds one with
+  [Update Me](user.md#update-me) or a [connection request](service-request.md#create-service-request).
+- `customer` is the user's active electricity connection (area, address and meter), or `null` until a
+  [connection request](service-request.md) is completed.
 - `employee` is the user's active job at the company, or `null` for a user who isn't an employee.
   `zoneId` is `null` for an admin, who covers every zone.
 
@@ -92,9 +99,11 @@ A user can have both: an employee who also gets electricity from GridLine.
   "id": "25568d41-6919-4b36-882e-e0b180c8cd49",
   "name": "Customer 01",
   "email": "customer01@example.com",
+  "phone": "01711000001",
   "customer": {
     "id": "abeeaaa7-07cf-4938-8b8a-4aa60f998369",
     "areaId": "e12c3955-a007-460d-8934-7b623ed1a1f7",
+    "address": "House 12, Road 4",
     "meterNumber": "100000000001"
   },
   "employee": null

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs"
 
 import { env } from "../../config/env.js"
+import type { EmployeeRole } from "../../generated/prisma/enums.js"
 import { jwtUtils } from "../../utils/jwt.js"
 
 // Compared against when the email has no password, so a missing account takes as long as a wrong password
@@ -14,11 +15,15 @@ const comparePassword = (password: string, hashedPassword: string) => {
   return bcrypt.compare(password, hashedPassword)
 }
 
-const generateTokens = (user: { id: string; tokenVersion: number }) => {
+const generateTokens = (user: {
+  id: string
+  tokenVersion: number
+  employee: { role: EmployeeRole } | null
+}) => {
   const payload = { userId: user.id, tokenVersion: user.tokenVersion }
 
   const accessToken = jwtUtils.createToken(
-    payload,
+    { ...payload, role: user.employee?.role ?? null },
     env.JWT_ACCESS_SECRET,
     env.JWT_ACCESS_TOKEN_EXPIRES_IN,
   )
