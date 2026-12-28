@@ -29,8 +29,11 @@ for key in $keys; do
 done
 
 # 2. add every non-empty value to production and preview
-while IFS='=' read -r name value || [ -n "$name" ]; do
-  case "$name" in '' | \#*) continue ;; esac
+# Split on the first "=" by hand: IFS='=' would drop a "=" that ends a value, as in base64 tokens
+while IFS= read -r line || [ -n "$line" ]; do
+  [[ $line == *=* && $line != \#* ]] || continue
+  name=${line%%=*}
+  value=${line#*=}
   [ -z "$value" ] && continue
   printf '%s' "$value" | vercel env add "$name" --environment production,preview --sensitive --yes
 done <"$env_file"
