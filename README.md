@@ -5,7 +5,7 @@ power to load shedding, users request electricity connections that Zone Managers
 customers report unplanned outages that technicians fix while customers follow along, and admins
 hire technicians and Zone Managers. Fees are paid through Stripe.
 
-**Live API:** <https://ph-se-07-043.vercel.app/api/v1>
+**Live API:** <https://ph-se-07-043.vercel.app>
 
 ## Overview
 
@@ -103,7 +103,7 @@ See [Job Posting](docs/api-docs/job-posting.md), [Application](docs/api-docs/app
 | Payments   | Stripe Checkout and webhooks                             |
 | Files      | Multer and Cloudinary (CVs), pdfkit (invoices)           |
 | Email      | Nodemailer with Gmail                                    |
-| Tooling    | pnpm, oxlint, oxfmt, Fallow, tsx, mise                   |
+| Tooling    | pnpm, oxlint, oxfmt, tsx, mise                           |
 | Deployment | Vercel                                                   |
 
 ## Getting Started
@@ -220,7 +220,6 @@ The `01` of each role is the demo account, with data for every feature of its ro
 | `pnpm db:reseed`     | Delete all data, then seed                                      |
 | `pnpm fmt`           | Format the code                                                 |
 | `pnpm lint`          | Lint the code and apply fixes                                   |
-| `pnpm dead-code`     | Find unused files, exports and dependencies                     |
 | `pnpm stripe:listen` | Forward Stripe webhooks to the local server                     |
 | `pnpm vc:env-sync`   | Replace the Vercel project's env vars with `.env.production`    |
 
