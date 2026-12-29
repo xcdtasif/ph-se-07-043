@@ -1,5 +1,0 @@
-{
-  "$schema": "./node_modules/fallow/schema.json",
-  // The Prisma CLI loads it by its default name (db:migrate, db:generate, db:reset); nothing imports it
-  "entry": ["prisma7.config.ts"],
-}
