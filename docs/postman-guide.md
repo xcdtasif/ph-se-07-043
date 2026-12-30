@@ -70,9 +70,22 @@ Edit the email and password in the **Log In User** body to switch accounts.
 
 ## Google Login
 
-**Google Login** needs a one-time code from Google's sign-in popup, which only the frontend can open,
-and the frontend uses the code straight away. Test Google sign-in from the frontend's login page;
-the Postman request documents the body and responses.
+**Google Login** needs a one-time code from Google's sign-in popup, which Postman can't open. The
+[test page](../test-client/index.html) opens it and shows the code as a request body:
+
+1. Serve the page on port 3000, from the project root:
+
+   ```bash
+   pnpm dlx serve test-client -l 3000
+   ```
+
+2. Open <http://localhost:3000> and continue with Google. The page has the deployed API's client ID
+   filled in; for your own server, replace it with your `GOOGLE_CLIENT_ID`.
+3. Copy the body into **Auth / Public / Google Login** and send it straight away: a code works once
+   and expires within minutes. The request saves the tokens like **Log In User**.
+
+The Google client must list `http://localhost:3000` under **Authorized JavaScript origins**, and the
+API must use the same client. While the Google app is in testing, only its test users can sign in.
 
 ## Resetting A Password
 

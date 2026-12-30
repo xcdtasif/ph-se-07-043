@@ -1,0 +1,111 @@
+<!doctype html>
+<!-- Gets a one-time Google code to send with Postman's Google Login request; see docs/postman-guide.md -->
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Google Login Test</title>
+    <style>
+      :root {
+        color-scheme: light dark;
+      }
+      body {
+        max-width: 36rem;
+        margin: 3rem auto;
+        padding: 0 1rem;
+        font:
+          1rem/1.5 system-ui,
+          sans-serif;
+      }
+      label {
+        display: block;
+        margin-top: 1.25rem;
+        font-weight: 600;
+      }
+      input,
+      textarea {
+        box-sizing: border-box;
+        width: 100%;
+        margin: 0.25rem 0 0.75rem;
+        padding: 0.5rem;
+        font:
+          0.875rem/1.5 ui-monospace,
+          monospace;
+      }
+      button {
+        padding: 0.5rem 1rem;
+        font: inherit;
+        cursor: pointer;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Google Login Test</h1>
+    <p>Gets the one-time code that <code>POST /api/v1/auth/google</code> takes.</p>
+
+    <form id="form">
+      <label for="client-id">Google client ID (the API's <code>GOOGLE_CLIENT_ID</code>)</label>
+      <input
+        id="client-id"
+        value="405940731779-6fl4avatnbhib4vmt86i9h6ntk09irai.apps.googleusercontent.com"
+        required
+        autocomplete="off"
+        spellcheck="false"
+      />
+      <button>Continue with Google</button>
+    </form>
+
+    <label for="body">Request body</label>
+    <textarea id="body" rows="4" readonly></textarea>
+    <button id="copy" type="button" disabled>Copy</button>
+
+    <p id="status" role="status"></p>
+
+    <script src="https://accounts.google.com/gsi/client"></script>
+    <script>
+      const byId = (id) => document.getElementById(id)
+      const setStatus = (message) => (byId("status").textContent = message)
+
+      const clientIdInput = byId("client-id")
+      const bodyField = byId("body")
+      const copyButton = byId("copy")
+
+      byId("form").addEventListener("submit", (event) => {
+        event.preventDefault()
+
+        if (!window.google) {
+          setStatus("Google's script didn't load. Check the connection or ad blocker, then reload.")
+          return
+        }
+
+        bodyField.value = ""
+        copyButton.disabled = true
+        setStatus("Waiting for Google…")
+
+        google.accounts.oauth2
+          .initCodeClient({
+            client_id: clientIdInput.value.trim(),
+            scope: "openid email profile",
+            ux_mode: "popup",
+            callback: ({ code, error }) => {
+              if (!code) {
+                setStatus(`Google refused: ${error}`)
+                return
+              }
+
+              bodyField.value = JSON.stringify({ code }, null, 2)
+              copyButton.disabled = false
+              setStatus("Send it soon: a code works once and expires within minutes.")
+            },
+            error_callback: ({ type }) => setStatus(`Popup failed: ${type}`),
+          })
+          .requestCode()
+      })
+
+      copyButton.addEventListener("click", async () => {
+        await navigator.clipboard.writeText(bodyField.value)
+        setStatus("Copied. Paste it as the body of Google Login in Postman.")
+      })
+    </script>
+  </body>
+</html>

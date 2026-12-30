@@ -343,6 +343,7 @@ src/
   utils/          Helpers: Dhaka time, row locks, errors, responses
 prisma/           Schema, models and migrations
 docs/             API docs (api-docs/, one page per module), Postman guide and ERD
+test-client/      Page that gets a Google code for testing Google login from Postman
 ```
 
 ## Deployment
