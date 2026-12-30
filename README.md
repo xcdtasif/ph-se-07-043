@@ -208,21 +208,21 @@ The `01` of each role is the demo account, with data for every feature of its ro
 
 ### Scripts
 
-| Script               | What it does                                                    |
-| -------------------- | --------------------------------------------------------------- |
-| `pnpm dev`           | Start the server with reload                                    |
-| `pnpm build`         | Compile to `dist`                                               |
-| `pnpm start`         | Run the compiled server                                         |
-| `pnpm db:migrate`    | Format the schema and create or apply a migration               |
-| `pnpm db:generate`   | Generate the Prisma client and the ERD                          |
-| `pnpm db:seed`       | Add the sample data that's missing                              |
-| `pnpm db:delete`     | Delete all data. Refuses to run when `NODE_ENV` is `production` |
-| `pnpm db:reseed`     | Delete all data, then seed                                      |
-| `pnpm fmt`           | Format the code                                                 |
-| `pnpm lint`          | Lint the code and apply fixes                                   |
-| `pnpm test-client`   | Serve the Google login test page at `http://localhost:3000`     |
-| `pnpm stripe:listen` | Forward Stripe webhooks to the local server                     |
-| `pnpm vc:env-sync`   | Replace the Vercel project's env vars with `.env.production`    |
+| Script               | What it does                                                                     |
+| -------------------- | -------------------------------------------------------------------------------- |
+| `pnpm dev`           | Start the server with reload                                                     |
+| `pnpm build`         | Compile to `dist`                                                                |
+| `pnpm start`         | Run the compiled server                                                          |
+| `pnpm db:migrate`    | Format the schema and create or apply a migration                                |
+| `pnpm db:generate`   | Generate the Prisma client and the ERD                                           |
+| `pnpm db:seed`       | Add the sample data that's missing                                               |
+| `pnpm db:delete`     | Delete all data and uploaded CVs. Refuses to run when `NODE_ENV` is `production` |
+| `pnpm db:reseed`     | Delete all data, then seed                                                       |
+| `pnpm fmt`           | Format the code                                                                  |
+| `pnpm lint`          | Lint the code and apply fixes                                                    |
+| `pnpm test-client`   | Serve the Google login test page at `http://localhost:3000`                      |
+| `pnpm stripe:listen` | Forward Stripe webhooks to the local server                                      |
+| `pnpm vc:env-sync`   | Replace the Vercel project's env vars with `.env.production`                     |
 
 ## API Docs
 

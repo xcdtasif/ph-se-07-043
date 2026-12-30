@@ -2,7 +2,7 @@ import { uploadPdf } from "../../lib/cloudinary.js"
 import { renderPdf } from "../../lib/pdf.js"
 
 // A fixed id, so seeding again replaces the file instead of adding another
-const SAMPLE_CV_ID = "seed-sample-cv"
+export const SAMPLE_CV_ID = "seed-sample-cv"
 
 const buildSampleCv = () =>
   renderPdf({ size: "A4", margin: 50, info: { Title: "Sample CV" } }, (doc) => {

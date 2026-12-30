@@ -1,6 +1,23 @@
 import { env } from "../config/env.js"
+import { deletePdf } from "../lib/cloudinary.js"
 import { prisma } from "../lib/prisma.js"
 import { logCount } from "./utils/log-count.js"
+import { SAMPLE_CV_ID } from "./utils/sample-cv.js"
+
+/*
+Best effort: a CV that can't be deleted stays in Cloudinary instead of failing the script. Only
+takes CVs this database's applications had, since the folder can hold another database's files
+*/
+const deleteCvs = async (publicIds: string[]) => {
+  const results = await Promise.allSettled(publicIds.map(deletePdf))
+  const failed = results.filter((result) => result.status === "rejected")
+
+  for (const { reason } of failed) {
+    console.error("Deleting a CV failed:", reason)
+  }
+
+  logCount(publicIds.length - failed.length, "CV", "CVs", "deleted")
+}
 
 const deleteAll = async () => {
   if (env.NODE_ENV === "production") {
@@ -39,8 +56,14 @@ const deleteAll = async () => {
   const serviceFees = await prisma.serviceFee.deleteMany()
   logCount(serviceFees.count, "service fee", "service fees", "deleted")
 
+  // Read before their rows go. Every seeded application shares the sample CV, so that one stays
+  const cvs = await prisma.application.findMany({
+    where: { NOT: { cvPublicId: { endsWith: SAMPLE_CV_ID } } },
+    select: { cvPublicId: true },
+  })
   const applications = await prisma.application.deleteMany()
   logCount(applications.count, "application", "applications", "deleted")
+  await deleteCvs(cvs.map(({ cvPublicId }) => cvPublicId))
 
   const postings = await prisma.jobPosting.deleteMany()
   logCount(postings.count, "job posting", "job postings", "deleted")
