@@ -15,7 +15,7 @@ import {
   attemptsKey,
 } from "../../lib/otp.js"
 import { prisma } from "../../lib/prisma.js"
-import { redis } from "../../lib/redis.js"
+import { redis, redisKey } from "../../lib/redis.js"
 import { AppError } from "../../utils/app-error.js"
 import { lockLiveRow } from "../../utils/lock-live-row.js"
 import type { AuthUser } from "../auth/auth.user.js"
@@ -71,7 +71,7 @@ const postingClosed = () => new AppError(httpStatus.CONFLICT, "This job posting 
 const employeesCantApply = () =>
   new AppError(httpStatus.FORBIDDEN, "Employees can't apply for jobs")
 
-const applyKey = (jobPostingId: string, email: string) => `apply:${jobPostingId}:${email}`
+const applyKey = (jobPostingId: string, email: string) => redisKey(`apply:${jobPostingId}:${email}`)
 
 // The open posting, or why it can't be applied for
 const findOpenPosting = async (jobPostingId: string) => {

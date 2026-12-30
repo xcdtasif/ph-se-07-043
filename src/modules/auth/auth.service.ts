@@ -9,7 +9,7 @@ import {
   saveAndSendCode,
 } from "../../lib/otp.js"
 import { prisma } from "../../lib/prisma.js"
-import { redis } from "../../lib/redis.js"
+import { redis, redisKey } from "../../lib/redis.js"
 import { AppError } from "../../utils/app-error.js"
 import { resetPasswordTemplate, verifyEmailTemplate } from "./auth.emails.js"
 import type {
@@ -28,8 +28,8 @@ import { authUtils } from "./auth.utils.js"
 type PendingSignup = { name: string; email: string; passwordHash: string; otpHash: string }
 type PendingReset = { otpHash: string }
 
-const signupKey = (email: string) => `signup:${email}`
-const resetKey = (email: string) => `reset:${email}`
+const signupKey = (email: string) => redisKey(`signup:${email}`)
+const resetKey = (email: string) => redisKey(`reset:${email}`)
 
 const issueSession = (user: Parameters<typeof toAuthUser>[0]) => {
   const authUser = toAuthUser(user)

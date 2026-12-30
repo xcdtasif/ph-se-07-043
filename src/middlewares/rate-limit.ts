@@ -3,7 +3,7 @@ import type { Duration } from "@upstash/ratelimit"
 import type { Request, RequestHandler } from "express"
 import httpStatus from "http-status"
 
-import { redis } from "../lib/redis.js"
+import { redis, redisKey } from "../lib/redis.js"
 import { AppError } from "../utils/app-error.js"
 
 type RateLimitOptions = {
@@ -38,7 +38,7 @@ export const rateLimit = ({
 }: RateLimitOptions): RequestHandler => {
   const limiter = new Ratelimit({
     redis,
-    prefix: `ratelimit:${prefix}`,
+    prefix: redisKey(`ratelimit:${prefix}`),
     limiter: Ratelimit.slidingWindow(limit, window),
     timeout: 1000,
   })

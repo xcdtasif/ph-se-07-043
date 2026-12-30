@@ -1,4 +1,4 @@
-import { redis } from "./redis.js"
+import { redis, redisKey } from "./redis.js"
 
 /*
 Public reads are cached in Redis under a version number per namespace. A write bumps the
@@ -13,7 +13,7 @@ type Namespace = "grid" | "schedules" | "outages" | "jobs"
 const TTL_SECONDS = 5 * 60
 const TIMEOUT_MS = 1000
 
-const versionKey = (namespace: Namespace) => `cache:version:${namespace}`
+const versionKey = (namespace: Namespace) => redisKey(`cache:version:${namespace}`)
 
 // Redis being down or slow must not take the API with it, so callers fall back to the database
 const withTimeout = <T>(promise: Promise<T>) =>
@@ -37,7 +37,7 @@ export const cached = async <T>(
 
   try {
     const version = (await withTimeout(redis.get<number>(versionKey(namespace)))) ?? 0
-    fullKey = `cache:${namespace}:v${version}:${key}`
+    fullKey = redisKey(`cache:${namespace}:v${version}:${key}`)
 
     const hit = await withTimeout(redis.get<T>(fullKey))
 
