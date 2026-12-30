@@ -46,7 +46,7 @@ app.use("/api/v1/stripe/webhook", stripeWebhookRouter)
 app.use(rateLimit({ prefix: "global", limit: 100, window: "1 m" }))
 app.use(express.json())
 
-app.get("/api/v1/health", (_req, res) => {
+app.get("/", (_req, res) => {
   sendResponse(res, { success: true, statusCode: httpStatus.OK, message: "Server is running" })
 })
 
