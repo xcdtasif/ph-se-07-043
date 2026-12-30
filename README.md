@@ -148,33 +148,32 @@ pnpm stripe:listen
 The server reads every variable below except `ADMIN_*` at startup and refuses to start if one is
 missing. Only the seed script reads `ADMIN_*`, and `ADMIN_NAME` is optional.
 
-| Variable                       | Purpose                                                                          |
-| ------------------------------ | -------------------------------------------------------------------------------- |
-| `NODE_ENV`                     | `development` or `production`                                                    |
-| `PORT`                         | Port the server listens on                                                       |
-| `CLIENT_URL`                   | Frontend origin, used for CORS and the links in emails and Stripe redirects      |
-| `FRONTEND_SECRET`              | Shared with the frontend, which sends it with the visitor's IP for rate limiting |
-| `DATABASE_URL`                 | Pooled database connection                                                       |
-| `DATABASE_URL_UNPOOLED`        | Direct connection, used for migrations                                           |
-| `UPSTASH_REDIS_REST_URL`       | Upstash Redis REST URL                                                           |
-| `UPSTASH_REDIS_REST_TOKEN`     | Upstash Redis REST token                                                         |
-| `BCRYPT_SALT_ROUNDS`           | Password hashing cost                                                            |
-| `JWT_ACCESS_SECRET`            | Access token signing secret                                                      |
-| `JWT_ACCESS_TOKEN_EXPIRES_IN`  | Access token lifetime, such as `15m`                                             |
-| `JWT_REFRESH_SECRET`           | Refresh token signing secret                                                     |
-| `JWT_REFRESH_TOKEN_EXPIRES_IN` | Refresh token lifetime, such as `7d`                                             |
-| `SMTP_USER`                    | Gmail address that sends email                                                   |
-| `SMTP_PASS`                    | Its app password                                                                 |
-| `TURNSTILE_SECRET_KEY`         | Turnstile secret key; see [Bot Check](#bot-check)                                |
-| `GOOGLE_CLIENT_ID`             | Google OAuth client id                                                           |
-| `GOOGLE_CLIENT_SECRET`         | Google OAuth client secret                                                       |
-| `CLOUDINARY_URL`               | `cloudinary://<api_key>:<api_secret>@<cloud_name>`                               |
-| `STRIPE_SECRET_KEY`            | Stripe API key (test mode)                                                       |
-| `STRIPE_PRODUCT_ID`            | Stripe product used for application fee checkouts                                |
-| `STRIPE_WEBHOOK_SECRET`        | Webhook signing secret                                                           |
-| `ADMIN_EMAIL`                  | Email of Admin 01, whom the seed creates                                         |
-| `ADMIN_PASSWORD`               | Password of Admin 01                                                             |
-| `ADMIN_NAME`                   | Name of Admin 01, `Admin 01` by default                                          |
+| Variable                       | Purpose                                                                     |
+| ------------------------------ | --------------------------------------------------------------------------- |
+| `NODE_ENV`                     | `development` or `production`                                               |
+| `PORT`                         | Port the server listens on                                                  |
+| `CLIENT_URL`                   | Frontend origin, used for CORS and the links in emails and Stripe redirects |
+| `DATABASE_URL`                 | Pooled database connection                                                  |
+| `DATABASE_URL_UNPOOLED`        | Direct connection, used for migrations                                      |
+| `UPSTASH_REDIS_REST_URL`       | Upstash Redis REST URL                                                      |
+| `UPSTASH_REDIS_REST_TOKEN`     | Upstash Redis REST token                                                    |
+| `BCRYPT_SALT_ROUNDS`           | Password hashing cost                                                       |
+| `JWT_ACCESS_SECRET`            | Access token signing secret                                                 |
+| `JWT_ACCESS_TOKEN_EXPIRES_IN`  | Access token lifetime, such as `15m`                                        |
+| `JWT_REFRESH_SECRET`           | Refresh token signing secret                                                |
+| `JWT_REFRESH_TOKEN_EXPIRES_IN` | Refresh token lifetime, such as `7d`                                        |
+| `SMTP_USER`                    | Gmail address that sends email                                              |
+| `SMTP_PASS`                    | Its app password                                                            |
+| `TURNSTILE_SECRET_KEY`         | Turnstile secret key; see [Bot Check](#bot-check)                           |
+| `GOOGLE_CLIENT_ID`             | Google OAuth client id                                                      |
+| `GOOGLE_CLIENT_SECRET`         | Google OAuth client secret                                                  |
+| `CLOUDINARY_URL`               | `cloudinary://<api_key>:<api_secret>@<cloud_name>`                          |
+| `STRIPE_SECRET_KEY`            | Stripe API key (test mode)                                                  |
+| `STRIPE_PRODUCT_ID`            | Stripe product used for application fee checkouts                           |
+| `STRIPE_WEBHOOK_SECRET`        | Webhook signing secret                                                      |
+| `ADMIN_EMAIL`                  | Email of Admin 01, whom the seed creates                                    |
+| `ADMIN_PASSWORD`               | Password of Admin 01                                                        |
+| `ADMIN_NAME`                   | Name of Admin 01, `Admin 01` by default                                     |
 
 ### Bot Check
 
