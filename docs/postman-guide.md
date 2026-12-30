@@ -71,21 +71,22 @@ Edit the email and password in the **Log In User** body to switch accounts.
 ## Google Login
 
 **Google Login** needs a one-time code from Google's sign-in popup, which Postman can't open. The
-[test page](../test-client/index.html) opens it and shows the code as a request body:
+[test page](https://ph-se-07-043-ca.vercel.app) opens it and shows the code as a request body:
 
-1. Serve the page on port 3000, from the project root:
-
-   ```bash
-   pnpm dlx serve test-client -l 3000
-   ```
-
-2. Open <http://localhost:3000> and continue with Google. The page has the deployed API's client ID
-   filled in; for your own server, replace it with your `GOOGLE_CLIENT_ID`.
-3. Copy the body into **Auth / Public / Google Login** and send it straight away: a code works once
+1. Open <https://ph-se-07-043-ca.vercel.app> and continue with Google.
+2. Copy the body into **Auth / Public / Google Login** and send it straight away: a code works once
    and expires within minutes. The request saves the tokens like **Log In User**.
 
-The Google client must list `http://localhost:3000` under **Authorized JavaScript origins**, and the
-API must use the same client. While the Google app is in testing, only its test users can sign in.
+To run the page locally, serve [test-client](../test-client) and open
+<http://localhost:3000>:
+
+```bash
+pnpm test-client
+```
+
+The page has the deployed API's Google client ID filled in. For an API with another client, replace
+it with that API's `GOOGLE_CLIENT_ID`, and list the page's URL under the client's **Authorized
+JavaScript origins**.
 
 ## Resetting A Password
 

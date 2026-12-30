@@ -20,6 +20,7 @@
     "db:reseed": "pnpm db:delete && pnpm db:seed",
     "fmt": "oxfmt",
     "lint": "oxlint --fix",
+    "test-client": "pnpm dlx serve test-client -l 3000",
     "vc:env-sync": "bash scripts/vercel-env-sync.sh",
     "stripe:listen": "dotenv run -f .env.local -- sh -c 'stripe listen --events checkout.session.completed,checkout.session.expired --forward-to localhost:$PORT/api/v1/stripe/webhook'"
   },

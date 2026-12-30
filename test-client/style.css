@@ -1,0 +1,47 @@
+:root {
+  color-scheme: light dark;
+}
+
+body {
+  max-width: 40rem;
+  margin: 3rem auto;
+  padding: 0 1rem;
+  font:
+    1rem/1.5 system-ui,
+    sans-serif;
+}
+
+label {
+  display: block;
+  margin-top: 1.25rem;
+  font-weight: 600;
+}
+
+input,
+textarea {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 2.375rem;
+  margin: 0.25rem 0 0.75rem;
+  padding: 0.5rem;
+  font:
+    0.75rem/1.5 ui-monospace,
+    monospace;
+}
+
+/* One row until it has a code, then as tall as its text */
+textarea {
+  field-sizing: content;
+}
+
+/* Its font would make the lines it's in taller than the others */
+code {
+  line-height: 1;
+}
+
+button {
+  padding: 0.5rem 1rem;
+  font: inherit;
+  cursor: pointer;
+}
