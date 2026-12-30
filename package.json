@@ -10,7 +10,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "clean": "rm -rf dist",
-    "build": "pnpm clean && tsc",
+    "build": "pnpm clean && prisma generate --generator client && tsc",
     "start": "node dist/server.js",
     "db:migrate": "prisma format && prisma migrate dev",
     "db:generate": "prisma generate",
